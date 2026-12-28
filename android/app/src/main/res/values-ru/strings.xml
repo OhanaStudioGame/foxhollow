@@ -94,4 +94,20 @@
   <string name="open">Открыть</string>
   <string name="reset">Сбросить</string>
   <string name="clear">Очистить</string>
+  <string name="textures">Набор HD-текстур</string>
+  <string name="textures_missing">Импорт набора текстур Dolphin (.zip)</string>
+  <string name="textures_ready">Установлено текстур: %1$d</string>
+  <string name="textures_progress">Импорт: %1$d текстур, %2$d МиБ</string>
+  <string name="textures_enabled">Использовать HD-текстуры</string>
+  <string name="textures_enabled_hint">Отключите, если игра тормозит</string>
+  <string name="textures_invalid">Подходящих текстур нет. Нужен .zip с файлами tex1_ в формате PNG или DDS.</string>
+  <string name="textures_space">Недостаточно места для этого набора.</string>
+  <string name="free_camera">Свободная камера 360°</string>
+  <string name="free_camera_hint">Проведите по экрану или правый стик. L центрирует, L + стик C — предметы</string>
+  <string name="camera_speed">Скорость камеры</string>
+  <string name="camera_speed_hint">Для пальца и стика</string>
+  <string name="camera_invert_x">Инверсия по горизонтали</string>
+  <string name="camera_invert_x_hint">Если камера вращается не туда</string>
+  <string name="camera_invert_y">Инверсия по вертикали</string>
+  <string name="camera_invert_y_hint">Как в авиасимуляторах</string>
 </resources>

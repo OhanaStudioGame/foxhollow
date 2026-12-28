@@ -6,6 +6,7 @@
 #include "../internal.hpp"
 #include "../thread.hpp"
 #include "../webgpu/gpu.hpp"
+#include "bc_decode.hpp"
 #include "dds_io.hpp"
 #include "png_io.hpp"
 #include "texture_convert.hpp"
@@ -42,7 +43,12 @@ namespace aurora::texture {
 namespace {
 constexpr Module Log{"aurora::texture"};
 
+#if defined(__ANDROID__)
+constexpr uint64_t kReplacementCacheBudgetBytes = 1073741824;
+#else
 constexpr uint64_t kReplacementCacheBudgetBytes = 4294967296; // 4GB
+#endif
+constexpr uint32_t kDecodedReplacementMaxDimension = 2048;
 constexpr uint64_t kReplacementWildcardTextureHash = kWildcardTextureHash;
 constexpr uint64_t kReplacementWildcardTlutHash = kWildcardTlutHash;
 
@@ -527,6 +533,38 @@ constexpr bool is_unsupported_texture_format(wgpu::TextureFormat format) {
   }
 }
 
+void decode_unsupported_texture(gfx::ConvertedTexture& texture) {
+  if (!is_unsupported_texture_format(texture.format)) {
+    return;
+  }
+  gfx::BcFormat format;
+  switch (texture.format) {
+  case wgpu::TextureFormat::BC1RGBAUnorm:
+    format = gfx::BcFormat::Bc1;
+    break;
+  case wgpu::TextureFormat::BC3RGBAUnorm:
+    format = gfx::BcFormat::Bc3;
+    break;
+  case wgpu::TextureFormat::BC7RGBAUnorm:
+    format = gfx::BcFormat::Bc7;
+    break;
+  default:
+    return;
+  }
+  const auto decoded = gfx::decode_bc(format, texture.width, texture.height, texture.mips,
+                                      {texture.data.data(), texture.data.size()}, kDecodedReplacementMaxDimension);
+  if (decoded.data.empty()) {
+    return;
+  }
+  ByteBuffer data{decoded.data.size()};
+  std::memcpy(data.data(), decoded.data.data(), decoded.data.size());
+  texture.format = wgpu::TextureFormat::RGBA8Unorm;
+  texture.width = decoded.width;
+  texture.height = decoded.height;
+  texture.mips = decoded.mips;
+  texture.data = std::move(data);
+}
+
 bool validate_texture_size(wgpu::TextureFormat format, uint32_t width, uint32_t height,
                            std::string_view label) noexcept {
   if (gfx::is_block_aligned(format, width, height)) {
@@ -641,6 +679,7 @@ std::optional<gfx::ConvertedTexture> load_encoded_replacement(Source&& src) noex
     Log.warn("texture_replacement: failed to load texture {}", src.name());
     return std::nullopt;
   }
+  decode_unsupported_texture(*base);
   if (is_unsupported_texture_format(base->format)) {
     Log.warn("texture_replacement: failed to load texture {} due to unsupported format: {}", src.name(),
              static_cast<uint32_t>(base->format));
@@ -661,6 +700,9 @@ std::optional<gfx::ConvertedTexture> load_encoded_replacement(Source&& src) noex
     }
 
     auto lvl = src.load_mip();
+    if (lvl.has_value()) {
+      decode_unsupported_texture(*lvl);
+    }
     const uint32_t ew = std::max(base->width >> mipLevel, 1u);
     const uint32_t eh = std::max(base->height >> mipLevel, 1u);
     const bool ok = lvl.has_value() && lvl->format == base->format && lvl->width == ew && lvl->height == eh;
@@ -802,6 +844,7 @@ void worker_main(std::stop_token token) {
     if (job.tier == Tier::Thumbnail) {
       if (auto thumbnail = load_thumbnail(job.entry); thumbnail.has_value()) {
         texture = std::move(thumbnail->texture);
+        decode_unsupported_texture(*texture);
         thumbnailIncludesBase = thumbnail->includesBase;
       }
     } else if (job.entry.kind == EntryKind::File) {

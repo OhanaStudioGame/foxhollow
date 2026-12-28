@@ -44,6 +44,8 @@ public final class LauncherTest {
         assertEquals("1", intent.getStringExtra("scale"));
         assertEquals("narrow", intent.getStringExtra("aspect"));
         assertEquals("fr", intent.getStringExtra("gameLanguage"));
+        assertTrue(intent.getBooleanExtra("freeCamera", false));
+        assertEquals("1", intent.getStringExtra("cameraSpeed"));
         assertEquals(100, intent.getIntExtra("volume", -1));
         assertTrue(intent.getBooleanExtra("touch", false));
         assertTrue(intent.getBooleanExtra("vsync", false));

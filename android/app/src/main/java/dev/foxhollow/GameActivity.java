@@ -59,6 +59,10 @@ public final class GameActivity extends BorealisActivity {
         SDLActivity.nativeSetenv("FOXHOLLOW_MEMORY_CARD", new File(getFilesDir(), "memorycard.raw").getAbsolutePath());
         SDLActivity.nativeSetenv("FOXHOLLOW_AUTOSAVE", new File(getFilesDir(), "autosave.bin").getAbsolutePath());
         SDLActivity.nativeSetenv("FOXHOLLOW_LANGUAGE", allowed(intent.getStringExtra("gameLanguage"), Settings.GAME_LANGUAGES, "fr"));
+        SDLActivity.nativeSetenv("FOXHOLLOW_FREE_CAMERA", intent.getBooleanExtra("freeCamera", true) ? "1" : "0");
+        SDLActivity.nativeSetenv("FOXHOLLOW_CAMERA_SENSITIVITY", allowed(intent.getStringExtra("cameraSpeed"), Settings.CAMERA_SPEEDS, "1"));
+        SDLActivity.nativeSetenv("FOXHOLLOW_CAMERA_INVERT_X", intent.getBooleanExtra("cameraInvertX", false) ? "1" : "0");
+        SDLActivity.nativeSetenv("FOXHOLLOW_CAMERA_INVERT_Y", intent.getBooleanExtra("cameraInvertY", false) ? "1" : "0");
         SDLActivity.nativeSetenv("FOXHOLLOW_FULLSCREEN", "1");
         SDLActivity.nativeSetenv("FOXHOLLOW_RENDERER", "opengles");
         SDLActivity.nativeSetenv("FOXHOLLOW_RENDER_SCALE", allowed(intent.getStringExtra("scale"), Settings.SCALES, "1"));

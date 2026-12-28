@@ -14,6 +14,7 @@ add_library(aurora_gx STATIC
         lib/gfx/texture_format.cpp
         lib/gfx/texture_convert.cpp
         lib/gfx/etc2.cpp
+        lib/gfx/bc_decode.cpp
         extern/rg_etc1/rg_etc1.cpp
         lib/gfx/texture_replacement.cpp
         lib/gx/attr_fmt.cpp

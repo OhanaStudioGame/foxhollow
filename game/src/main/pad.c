@@ -8,6 +8,10 @@
 
 #include "dolphin/pad.h"
 #include "string.h"
+#include "foxhollow_camera.h"
+
+extern u8 cMenuOpen;
+extern short gCMenuOpenAnim;
 
 static FILE* gFhInputRecordFile;
 static FILE* gFhInputReplayFile;
@@ -357,6 +361,12 @@ void padUpdate(void) {
     fhInputTraceReplay(readPad);
     PADClamp(readPad);
     fhInputTraceRecord(readPad);
+    if (fhFreeCameraFilterStick(readPad->substickX, readPad->substickY,
+                                readPad->triggerLeft > 30 || (readPad->button & PAD_TRIGGER_L) != 0,
+                                cMenuOpen != 0 || gCMenuOpenAnim != 0)) {
+        readPad->substickX = 0;
+        readPad->substickY = 0;
+    }
     if (rumbleEnabled != 0) {
         if (gRumbleTimer > 0.0f) {
             gRumbleTimer = gRumbleTimer - timeDelta;

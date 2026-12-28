@@ -28,6 +28,7 @@ public final class LauncherActivity extends Activity {
     private static final int PICK_BACKGROUND = 2;
     private static final int EXPORT_SAVES = 3;
     private static final int IMPORT_SAVES = 4;
+    private static final int IMPORT_TEXTURES = 5;
     private static final int HOME = 0;
     private static final int GRAPHICS = 1;
     private static final int SOUND = 2;
@@ -46,6 +47,9 @@ public final class LauncherActivity extends Activity {
     private boolean checkingUpdates;
     private boolean loadingLogs;
     private boolean busy;
+    private volatile boolean cancelTextures;
+    private boolean importingTextures;
+    private String texturesProgress;
     private int tab;
     private LinearLayout rows;
     private NovaSceneView scene;
@@ -78,6 +82,7 @@ public final class LauncherActivity extends Activity {
             if (files != null) for (File file : files) {
                 if (file.getName().startsWith("disc-") && file.getName().endsWith(".import")) file.delete();
             }
+            TexturePack.clean(getFilesDir());
         });
         showLauncher();
         String noticeKey = "notice_" + languageIndex(this);
@@ -120,6 +125,12 @@ public final class LauncherActivity extends Activity {
         NovaStyle.button(play, NovaStyle.AMBER, 0xFF1B1204, 0, 30, 10);
         play.setOnClickListener(view -> {
             if (new File(getFilesDir(), "disc.img").isFile()) {
+                try {
+                    TexturePack.setEnabled(getFilesDir(), settings.flag("textures", true));
+                } catch (IOException exception) {
+                    error(getString(R.string.io_error));
+                    return;
+                }
                 NovaStyle.enable(view, false);
                 startActivity(settings.gameIntent(this));
             }
@@ -240,7 +251,105 @@ public final class LauncherActivity extends Activity {
             value -> settings.put("aspect", value));
         row(getString(R.string.aspect), getString(R.string.aspect_hint), aspect);
         toggle(R.id.fps, R.string.fps, R.string.fps_hint, "fps", false);
+        showTextures();
         note(R.string.performance_note);
+    }
+
+    private void showTextures() {
+        LinearLayout target = controls();
+        if (importingTextures) {
+            Button cancel = pill(getString(R.string.import_cancel));
+            cancel.setOnClickListener(view -> cancelTextures = true);
+            addPill(target, cancel);
+        } else {
+            Button choose = pill(getString(R.string.saves_import));
+            choose.setOnClickListener(view -> {
+                if (gameRunning()) error(getString(R.string.saves_running));
+                else open("*/*", IMPORT_TEXTURES);
+            });
+            NovaStyle.enable(choose, !importing && !busy);
+            addPill(target, choose);
+            if (TexturePack.installed(getFilesDir())) {
+                Button remove = pill(getString(R.string.background_remove));
+                remove.setOnClickListener(view -> {
+                    if (gameRunning()) error(getString(R.string.saves_running));
+                    else if (!importing && !busy) confirm(this::removeTextures);
+                });
+                NovaStyle.enable(remove, !importing && !busy);
+                addPill(target, remove);
+            }
+        }
+        int count = TexturePack.count(getFilesDir());
+        String hint = importingTextures ? texturesProgress
+            : count == 0 ? getString(R.string.textures_missing) : getString(R.string.textures_ready, count);
+        TextView title = row(getString(R.string.textures), hint, target);
+        ((ViewGroup)title.getParent()).getChildAt(1).setId(R.id.textures_status);
+        if (!importingTextures && count > 0)
+            toggle(R.id.textures, R.string.textures_enabled, R.string.textures_enabled_hint, "textures", true);
+    }
+
+    private void refreshGraphics() {
+        if (tab == GRAPHICS) showTab(GRAPHICS);
+        updateStatus();
+    }
+
+    private void removeTextures() {
+        busy = true;
+        refreshGraphics();
+        worker.execute(() -> {
+            boolean removed = TexturePack.remove(getFilesDir());
+            runOnUiThread(() -> {
+                busy = false;
+                if (isFinishing() || isDestroyed()) return;
+                refreshGraphics();
+                if (!removed) error(getString(R.string.io_error));
+            });
+        });
+    }
+
+    private void importTextures(Uri uri) {
+        busy = true;
+        importingTextures = true;
+        cancelTextures = false;
+        texturesProgress = getString(R.string.textures_progress, 0, 0);
+        refreshGraphics();
+        worker.execute(() -> {
+            int message = R.string.textures_invalid;
+            int imported = 0;
+            long[] last = {0};
+            try (InputStream input = getContentResolver().openInputStream(uri)) {
+                if (input == null) throw new IOException();
+                imported = TexturePack.install(input, getFilesDir(), (count, bytes) -> {
+                    long now = SystemClock.elapsedRealtime();
+                    if (now - last[0] < 250) return;
+                    last[0] = now;
+                    int megabytes = (int)(bytes / (1024 * 1024));
+                    runOnUiThread(() -> {
+                        if (isDestroyed()) return;
+                        texturesProgress = getString(R.string.textures_progress, count, megabytes);
+                        TextView status = findViewById(R.id.textures_status);
+                        if (status != null) status.setText(texturesProgress);
+                    });
+                }, () -> cancelTextures || Thread.currentThread().isInterrupted());
+            } catch (java.util.concurrent.CancellationException exception) {
+                message = 0;
+            } catch (TexturePack.NoSpaceException exception) {
+                message = R.string.textures_space;
+            } catch (IOException | RuntimeException exception) {
+                android.util.Log.w("Foxhollow", "textures", exception);
+            }
+            int count = imported;
+            int failure = message;
+            runOnUiThread(() -> {
+                busy = false;
+                importingTextures = false;
+                if (isFinishing() || isDestroyed()) return;
+                if (count > 0) settings.put("textures", true);
+                refreshGraphics();
+                if (count > 0) error(getString(R.string.textures_ready, count));
+                else if (failure != 0) error(getString(failure));
+            });
+        });
     }
 
     private void showSound() {
@@ -269,6 +378,13 @@ public final class LauncherActivity extends Activity {
     }
 
     private void showControls() {
+        toggle(R.id.free_camera, R.string.free_camera, R.string.free_camera_hint, "freeCamera", true);
+        LinearLayout speed = controls();
+        segments(speed, new String[] {"0.5×", "0.75×", "1×", "1.5×", "2×"},
+            settings.index("cameraSpeed", Settings.CAMERA_SPEEDS.length, 2), value -> settings.put("cameraSpeed", value));
+        row(getString(R.string.camera_speed), getString(R.string.camera_speed_hint), speed);
+        toggle(R.id.camera_invert_x, R.string.camera_invert_x, R.string.camera_invert_x_hint, "cameraInvertX", false);
+        toggle(R.id.camera_invert_y, R.string.camera_invert_y, R.string.camera_invert_y_hint, "cameraInvertY", false);
         toggle(R.id.touch, R.string.touch, R.string.touch_hint, "touch", true);
         toggle(R.id.touch_editor, R.string.touch_editor, R.string.touch_editor_hint, "editor", false);
         toggle(R.id.keep_screen_on, R.string.keep_screen_on, R.string.keep_screen_on_hint, "keepScreenOn", true);
@@ -707,6 +823,8 @@ public final class LauncherActivity extends Activity {
         File disc = new File(getFilesDir(), "disc.img");
         boolean ready = disc.isFile();
         boolean free = !importing && !busy;
+        if (free) getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         Button logs = findViewById(R.id.logs);
         if (logs != null) {
             NovaStyle.enable(logs, free && !loadingLogs);
@@ -762,6 +880,10 @@ public final class LauncherActivity extends Activity {
         if (importing || busy || result != RESULT_OK || data == null || data.getData() == null) return;
         if (request == PICK_BACKGROUND) {
             saveWallpaper(data.getData());
+            return;
+        }
+        if (request == IMPORT_TEXTURES) {
+            importTextures(data.getData());
             return;
         }
         if (request == EXPORT_SAVES) {
@@ -837,6 +959,7 @@ public final class LauncherActivity extends Activity {
     @Override
     protected void onDestroy() {
         cancelImport = true;
+        cancelTextures = true;
         worker.shutdownNow();
         super.onDestroy();
     }

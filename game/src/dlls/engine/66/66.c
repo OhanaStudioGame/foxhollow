@@ -25,6 +25,7 @@
 #include "main/objseq.h"
 #include "main/pad.h"
 #include "string.h"
+#include "foxhollow_camera.h"
 
 typedef struct CameraModeNormalSlideTransform {
     s16 angles[3];
@@ -992,6 +993,37 @@ void CameraModeNormal_free(CameraObject* camera) {
     gCameraModeNormalState->wallAvoidanceFlags.savedActive = 0;
 }
 
+static void CameraModeNormal_applyFreeCamera(CameraObject* camera, GameObject* target) {
+    CamcontrolTraceWork trace;
+    f32 pivot[3];
+    f32 offset[3];
+    f32 from[3];
+    f32 wanted[3];
+    int recenter;
+
+    if (!fhFreeCameraEnabled() || target->anim.classId != 1 || camera->anim.parent != NULL) {
+        return;
+    }
+    pivot[0] = target->anim.worldPosX;
+    pivot[1] = target->anim.worldPosY + gCameraModeNormalState->targetHeight;
+    pivot[2] = target->anim.worldPosZ;
+    offset[0] = camera->anim.worldPosX - pivot[0];
+    offset[1] = camera->anim.worldPosY - pivot[1];
+    offset[2] = camera->anim.worldPosZ - pivot[2];
+    recenter = padGetLTrigger(0) > 30 || (getButtonsHeld(0) & PAD_TRIGGER_L) != 0;
+    if (!fhFreeCameraUpdate(offset, gCameraModeNormalState->maxDistance, timeDelta, recenter, wanted)) {
+        return;
+    }
+    wanted[0] += pivot[0];
+    wanted[1] += pivot[1];
+    wanted[2] += pivot[2];
+    cameraGetPrevPos2(target, &from[0], &from[1], &from[2]);
+    camcontrol_traceMove(from, wanted, &camera->anim.worldPosX, &trace, 3, 1, 1, 4.0f);
+    Obj_TransformWorldPointToLocal(camera->anim.worldPosX, camera->anim.worldPosY, camera->anim.worldPosZ,
+                                   &camera->anim.localPosX, &camera->anim.localPosY, &camera->anim.localPosZ,
+                                   camera->anim.parent);
+}
+
 void CameraModeNormal_update(CameraObject* camera) {
     GameObject* target[1];
     float fa;
@@ -1050,6 +1082,7 @@ void CameraModeNormal_update(CameraObject* camera) {
                                    camera->anim.parent);
     CameraModeNormal_updateSlide(camera, target[0], gCameraModeNormalState->verticalUpperBound,
                                  gCameraModeNormalState->verticalLowerBound);
+    CameraModeNormal_applyFreeCamera(camera, target[0]);
     CameraModeNormal_updateVerticalBounds(camera, 1, 8, &gCameraModeNormalState->verticalUpperBound,
                                           &gCameraModeNormalState->verticalLowerBound);
     if (gCameraModeNormalState->wallAvoidanceFlags.active == 0) {

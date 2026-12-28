@@ -94,4 +94,20 @@
   <string name="open">Open</string>
   <string name="reset">Reset</string>
   <string name="clear">Clear</string>
+  <string name="textures">HD texture pack</string>
+  <string name="textures_missing">Import a Dolphin texture pack (.zip)</string>
+  <string name="textures_ready">%1$d textures installed</string>
+  <string name="textures_progress">Importing: %1$d textures, %2$d MiB</string>
+  <string name="textures_enabled">Use HD textures</string>
+  <string name="textures_enabled_hint">Turn it off if the game slows down</string>
+  <string name="textures_invalid">No usable texture was found. The pack must be a .zip with tex1_ files in PNG or DDS.</string>
+  <string name="textures_space">Not enough free storage for this pack.</string>
+  <string name="free_camera">360° free camera</string>
+  <string name="free_camera_hint">Drag the screen or use the right stick. L recenters, L + C-stick opens items</string>
+  <string name="camera_speed">Camera speed</string>
+  <string name="camera_speed_hint">For the finger and the stick</string>
+  <string name="camera_invert_x">Invert left and right</string>
+  <string name="camera_invert_x_hint">If the camera turns the wrong way</string>
+  <string name="camera_invert_y">Invert up and down</string>
+  <string name="camera_invert_y_hint">Plane-style controls</string>
 </resources>

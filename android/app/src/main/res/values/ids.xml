@@ -22,4 +22,9 @@
     <item type="id" name="cache_clear" />
     <item type="id" name="settings_reset" />
     <item type="id" name="about" />
+    <item type="id" name="textures" />
+    <item type="id" name="textures_status" />
+    <item type="id" name="free_camera" />
+    <item type="id" name="camera_invert_x" />
+    <item type="id" name="camera_invert_y" />
 </resources>

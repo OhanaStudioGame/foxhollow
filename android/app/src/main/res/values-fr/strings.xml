@@ -94,4 +94,20 @@
   <string name="open">Ouvrir</string>
   <string name="reset">Réinitialiser</string>
   <string name="clear">Vider</string>
+  <string name="textures">Pack de textures HD</string>
+  <string name="textures_missing">Importe un pack au format Dolphin (.zip)</string>
+  <string name="textures_ready">%1$d textures installées</string>
+  <string name="textures_progress">Importation : %1$d textures, %2$d Mio</string>
+  <string name="textures_enabled">Utiliser les textures HD</string>
+  <string name="textures_enabled_hint">Coupe-les si le jeu ralentit</string>
+  <string name="textures_invalid">Aucune texture utilisable. Le pack doit être un .zip avec des fichiers tex1_ en PNG ou DDS.</string>
+  <string name="textures_space">Pas assez d’espace libre pour ce pack.</string>
+  <string name="free_camera">Caméra libre à 360°</string>
+  <string name="free_camera_hint">Glisse sur l’écran ou stick droit. L recentre, L + stick C ouvre les objets</string>
+  <string name="camera_speed">Vitesse de la caméra</string>
+  <string name="camera_speed_hint">Au doigt et au stick</string>
+  <string name="camera_invert_x">Inverser gauche et droite</string>
+  <string name="camera_invert_x_hint">Si la caméra tourne dans le mauvais sens</string>
+  <string name="camera_invert_y">Inverser haut et bas</string>
+  <string name="camera_invert_y_hint">Comme dans un avion</string>
 </resources>

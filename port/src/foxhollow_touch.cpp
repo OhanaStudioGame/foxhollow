@@ -1,5 +1,6 @@
 #include "foxhollow_touch_model.hpp"
 #include "foxhollow_touch.h"
+#include "foxhollow_camera.h"
 #include "foxhollow_cutscene.h"
 #include "foxhollow_quit.h"
 #include <aurora/imgui.h>
@@ -31,7 +32,8 @@ bool releaseGuard = false;
 bool saveFailed = false;
 float opacity = .45f, deadzone = .15f;
 std::string path;
-struct Contact { SDL_TouchID device; SDL_FingerID finger; int control; };
+constexpr int cameraContact = -3;
+struct Contact { SDL_TouchID device; SDL_FingerID finger; int control; float x, y; };
 std::array<Contact, 16> contacts;
 int contactCount = 0;
 std::array<ImVec2, 2> thumbTargets{};
@@ -110,6 +112,7 @@ extern "C" void fhTouchUpdate(void) {
   if (!window || editing || menuOpen || quitPrompt || !enabled) {
     contactCount = 0;
     releaseGuard = true;
+    fhFreeCameraTouchStick(0);
     PADClearVirtualStatus(0);
     return;
   }
@@ -120,6 +123,7 @@ extern "C" void fhTouchUpdate(void) {
   auto old = contacts;
   int oldCount = contactCount;
   contactCount = 0;
+  int cameraStick = 0;
   int deviceCount = 0;
   auto* devices = SDL_GetTouchDevices(&deviceCount);
   for (int d = 0; d < deviceCount; ++d) {
@@ -129,7 +133,11 @@ extern "C" void fhTouchUpdate(void) {
       auto& finger = *fingers[f];
       int selected = -1;
       for (int i = 0; i < oldCount; ++i)
-        if (old[i].device == devices[d] && old[i].finger == finger.id) selected = old[i].control;
+        if (old[i].device == devices[d] && old[i].finger == finger.id) {
+          selected = old[i].control;
+          if (selected == cameraContact && !releaseGuard)
+            fhFreeCameraDrag((finger.x - old[i].x) * w / unit, (finger.y - old[i].y) * h / unit);
+        }
       if (selected == -1 && hudBounds[2] > hudBounds[0] &&
           finger.x >= hudBounds[0] && finger.x <= hudBounds[2] &&
           finger.y >= hudBounds[1] && finger.y <= hudBounds[3]) selected = -2;
@@ -149,9 +157,10 @@ extern "C" void fhTouchUpdate(void) {
           float distance = std::hypot((finger.x - c.x) * w, (finger.y - c.y) * h) / (c.radius * unit);
           if (distance < nearest) { nearest = distance; selected = static_cast<int>(i); }
         }
-        if (selected < 0) selected = -2;
+        if (selected < 0) selected = fhFreeCameraEnabled() && finger.x > .3f ? cameraContact : -2;
       }
-      contacts[contactCount++] = {devices[d], finger.id, selected};
+      contacts[contactCount++] = {devices[d], finger.id, selected, finger.x, finger.y};
+      cameraStick |= selected == 1;
       if (selected < 0) continue;
       auto& c = editableControl(selected);
       if (selected < 2) {
@@ -168,6 +177,7 @@ extern "C" void fhTouchUpdate(void) {
     SDL_free(fingers);
   }
   SDL_free(devices);
+  fhFreeCameraTouchStick(cameraStick);
   status.triggerLeft = (status.button & PAD_TRIGGER_L) ? 255 : 0;
   status.triggerRight = (status.button & PAD_TRIGGER_R) ? 255 : 0;
   status.analogA = (status.button & PAD_BUTTON_A) ? 255 : 0;

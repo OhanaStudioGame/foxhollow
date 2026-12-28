@@ -8,6 +8,7 @@ final class Settings {
     static final String[] SCALES = {"0.75", "1", "1.5", "2"};
     static final String[] ASPECTS = {"narrow", "wide"};
     static final String[] GAME_LANGUAGES = {"fr", "en", "de", "it", "es"};
+    static final String[] CAMERA_SPEEDS = {"0.5", "0.75", "1", "1.5", "2"};
     private final SharedPreferences preferences;
 
     Settings(Context context) {
@@ -41,6 +42,10 @@ final class Settings {
             .putExtra("volume", index("volume", 101, 100))
             .putExtra("vsync", flag("vsync", true))
             .putExtra("etc2", flag("etc2", true))
+            .putExtra("freeCamera", flag("freeCamera", true))
+            .putExtra("cameraSpeed", CAMERA_SPEEDS[index("cameraSpeed", CAMERA_SPEEDS.length, 2)])
+            .putExtra("cameraInvertX", flag("cameraInvertX", false))
+            .putExtra("cameraInvertY", flag("cameraInvertY", false))
             .putExtra("fps", flag("fps", false))
             .putExtra("touch", flag("touch", true))
             .putExtra("editor", flag("editor", false))

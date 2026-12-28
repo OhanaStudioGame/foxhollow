@@ -1,5 +1,6 @@
 #include <SDL3/SDL.h>
 #include "foxhollow_touch.h"
+#include "foxhollow_camera.h"
 #include <dolphin/pad.h>
 #include <cassert>
 #include <cstdlib>
@@ -34,6 +35,7 @@ void PADSetVirtualStatus(u32 port, const PADStatus* status) { assert(port == 0);
 void PADClearVirtualStatus(u32 port) { assert(port == 0); result = {}; active = false; }
 }
 int main() {
+  setenv("FOXHOLLOW_FREE_CAMERA", "1", 1);
   fhTouchUpdate(); assert(!active);
   fingers = {{1, .89f, .67f, 1}, {2, .80f, .81f, 1}};
   fhTouchUpdate(); assert(active && result.button == (PAD_BUTTON_A | PAD_BUTTON_B));
@@ -72,4 +74,16 @@ int main() {
   fingers = {{7, .89f, .67f, 1}}; fhTouchUpdate(); assert(result.button == PAD_BUTTON_A);
   fingers[0].x = .1f; fhTouchUpdate(); assert(result.button == 0);
   fingers.clear(); fhTouchUpdate(); assert(!active);
+  const float offset[3] = {0, 40, 100};
+  float moved[3];
+  assert(!fhFreeCameraUpdate(offset, 150, 1, 0, moved));
+  fingers = {{9, .60f, .35f, 1}}; fhTouchUpdate();
+  assert(result.button == 0 && !fhFreeCameraUpdate(offset, 150, 1, 0, moved));
+  fingers[0].x = .65f; fhTouchUpdate();
+  assert(result.button == 0 && result.substickX == 0 && fhFreeCameraUpdate(offset, 150, 1, 0, moved));
+  assert(moved[0] > 0);
+  fingers.push_back({10, .70f, .73f, 1}); fhTouchUpdate();
+  assert(!fhFreeCameraFilterStick(80, 0, 0, 0));
+  fingers.clear(); fhTouchUpdate();
+  assert(fhFreeCameraFilterStick(80, 0, 0, 0));
 }
