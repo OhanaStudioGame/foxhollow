@@ -7,6 +7,7 @@ import android.content.SharedPreferences;
 final class Settings {
     static final String[] SCALES = {"0.75", "1", "1.5", "2"};
     static final String[] ASPECTS = {"narrow", "wide"};
+    static final String[] GAME_LANGUAGES = {"fr", "en", "de", "it", "es"};
     private final SharedPreferences preferences;
 
     Settings(Context context) {
@@ -36,6 +37,7 @@ final class Settings {
             .putExtra("renderer", "opengles")
             .putExtra("scale", SCALES[index("scale", SCALES.length, 1)])
             .putExtra("aspect", ASPECTS[index("aspect", ASPECTS.length, 0)])
+            .putExtra("gameLanguage", GAME_LANGUAGES[index("gameLanguage", GAME_LANGUAGES.length, 0)])
             .putExtra("volume", index("volume", 101, 100))
             .putExtra("vsync", flag("vsync", true))
             .putExtra("etc2", flag("etc2", true))

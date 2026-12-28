@@ -1,0 +1,25 @@
+<resources>
+    <item type="id" name="tab_home" />
+    <item type="id" name="tab_graphics" />
+    <item type="id" name="tab_sound" />
+    <item type="id" name="tab_controls" />
+    <item type="id" name="tab_saves" />
+    <item type="id" name="tab_advanced" />
+    <item type="id" name="render_scale" />
+    <item type="id" name="fps" />
+    <item type="id" name="volume" />
+    <item type="id" name="touch" />
+    <item type="id" name="touch_editor" />
+    <item type="id" name="keep_screen_on" />
+    <item type="id" name="touch_reset" />
+    <item type="id" name="saves_export" />
+    <item type="id" name="saves_import" />
+    <item type="id" name="language" />
+    <item type="id" name="vsync" />
+    <item type="id" name="etc2" />
+    <item type="id" name="check_updates" />
+    <item type="id" name="logs" />
+    <item type="id" name="cache_clear" />
+    <item type="id" name="settings_reset" />
+    <item type="id" name="about" />
+</resources>

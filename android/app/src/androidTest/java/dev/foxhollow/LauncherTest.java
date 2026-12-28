@@ -2,8 +2,8 @@ package dev.foxhollow;
 
 import android.content.Context;
 import android.content.Intent;
+import android.view.ViewGroup;
 import android.widget.SeekBar;
-import android.widget.Spinner;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -43,6 +43,7 @@ public final class LauncherTest {
         assertEquals("opengles", intent.getStringExtra("renderer"));
         assertEquals("1", intent.getStringExtra("scale"));
         assertEquals("narrow", intent.getStringExtra("aspect"));
+        assertEquals("fr", intent.getStringExtra("gameLanguage"));
         assertEquals(100, intent.getIntExtra("volume", -1));
         assertTrue(intent.getBooleanExtra("touch", false));
         assertTrue(intent.getBooleanExtra("vsync", false));
@@ -101,8 +102,11 @@ public final class LauncherTest {
         try (ActivityScenario<LauncherActivity> scenario = ActivityScenario.launch(LauncherActivity.class)) {
             scenario.onActivity(activity -> {
                 assertEquals(new File(context.getFilesDir(), "disc.img").isFile(), activity.findViewById(R.id.play).isEnabled());
-                assertEquals(1, ((Spinner)activity.findViewById(R.id.render_scale)).getSelectedItemPosition());
+                activity.findViewById(R.id.tab_graphics).performClick();
+                assertTrue(((ViewGroup)activity.findViewById(R.id.render_scale)).getChildAt(1).isSelected());
+                activity.findViewById(R.id.tab_sound).performClick();
                 assertEquals(100, ((SeekBar)activity.findViewById(R.id.volume)).getProgress());
+                activity.findViewById(R.id.tab_controls).performClick();
                 assertNotNull(activity.findViewById(R.id.touch_editor));
             });
         }

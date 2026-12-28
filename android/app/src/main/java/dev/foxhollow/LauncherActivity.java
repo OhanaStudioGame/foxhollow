@@ -7,39 +7,62 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.system.Os;
+import android.view.KeyEvent;
 import android.view.View;
-import android.widget.AdapterView;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.LinearLayout;
 import android.widget.SeekBar;
-import android.widget.Spinner;
-import android.widget.Switch;
 import android.widget.TextView;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.IntConsumer;
 
 public final class LauncherActivity extends Activity {
     private static final int PICK_DISC = 1;
+    private static final int PICK_BACKGROUND = 2;
+    private static final int EXPORT_SAVES = 3;
+    private static final int IMPORT_SAVES = 4;
+    private static final int HOME = 0;
+    private static final int GRAPHICS = 1;
+    private static final int SOUND = 2;
+    private static final int CONTROLS = 3;
+    private static final int SAVES = 4;
+    private static final String[] LANGUAGES = {"en", "ru", "fr"};
+    private static final int[] TAB_IDS = {R.id.tab_home, R.id.tab_graphics, R.id.tab_sound, R.id.tab_controls,
+        R.id.tab_saves, R.id.tab_advanced};
+    private static final int[] TAB_LABELS = {R.string.tab_home, R.string.graphics, R.string.tab_sound,
+        R.string.tab_controls, R.string.tab_saves, R.string.tab_advanced};
+    private static final int[] PROFILE_SCALES = {0, 1, 3};
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private volatile boolean cancelImport;
     private boolean importing;
     private Settings settings;
     private boolean checkingUpdates;
     private boolean loadingLogs;
+    private boolean busy;
+    private int tab;
+    private LinearLayout rows;
+    private NovaSceneView scene;
 
     @Override
     protected void attachBaseContext(android.content.Context base) {
         android.content.res.Configuration config = new android.content.res.Configuration(base.getResources().getConfiguration());
-        config.setLocale(new java.util.Locale(languageIndex(base) == 1 ? "ru" : "en"));
+        config.setLocale(new java.util.Locale(LANGUAGES[languageIndex(base)]));
         super.attachBaseContext(base.createConfigurationContext(config));
     }
 
     private static int languageIndex(android.content.Context context) {
         try {
-            return context.getSharedPreferences("launcher", MODE_PRIVATE).getInt("language", 0) == 1 ? 1 : 0;
+            int value = context.getSharedPreferences("launcher", MODE_PRIVATE).getInt("language", 2);
+            return value >= 0 && value < LANGUAGES.length ? value : 2;
         } catch (ClassCastException exception) {
-            return 0;
+            return 2;
         }
     }
 
@@ -49,6 +72,7 @@ public final class LauncherActivity extends Activity {
         super.onCreate(state);
         if (android.os.Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         settings = new Settings(this);
+        if (state != null) tab = Math.max(HOME, Math.min(TAB_IDS.length - 1, state.getInt("tab")));
         worker.execute(() -> {
             File[] files = getFilesDir().listFiles();
             if (files != null) for (File file : files) {
@@ -65,70 +89,443 @@ public final class LauncherActivity extends Activity {
 
     private void showLauncher() {
         setContentView(R.layout.launcher);
-        if (android.os.Build.VERSION.SDK_INT >= 30) {
-            View content = findViewById(android.R.id.content);
-            content.setOnApplyWindowInsetsListener((view, insets) -> {
-                android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars()
-                    | android.view.WindowInsets.Type.displayCutout());
-                view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-                return insets;
-            });
-            content.requestApplyInsets();
-        }
-        Spinner language = findViewById(R.id.language);
-        language.setSelection(languageIndex(this));
-        language.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                if (position != languageIndex(LauncherActivity.this) && !importing) {
-                    getSharedPreferences("launcher", MODE_PRIVATE).edit().putInt("language", position).apply();
-                    recreate();
-                }
-            }
-            public void onNothingSelected(AdapterView<?> parent) {}
+        hideBars();
+        scene = findViewById(R.id.scene);
+        rows = findViewById(R.id.rows);
+        View content = findViewById(R.id.content);
+        int side = NovaStyle.dp(this, 28);
+        content.setOnApplyWindowInsetsListener((view, insets) -> {
+            android.view.DisplayCutout cutout = insets.getDisplayCutout();
+            int left = cutout == null ? 0 : cutout.getSafeInsetLeft();
+            int right = cutout == null ? 0 : cutout.getSafeInsetRight();
+            view.setPadding(Math.max(side, left), 0, Math.max(side, right), 0);
+            return insets;
         });
-        findViewById(R.id.logs).setOnClickListener(view -> showLogs());
-        findViewById(R.id.about).setOnClickListener(view -> showCommunity());
-        findViewById(R.id.check_updates).setOnClickListener(view -> checkUpdates());
-        findViewById(R.id.play).setOnClickListener(view -> {
+        LinearLayout tabs = findViewById(R.id.tabs);
+        for (int i = 0; i < TAB_IDS.length; ++i) {
+            int index = i;
+            Button button = new Button(this, null, 0);
+            button.setId(TAB_IDS[i]);
+            button.setText(TAB_LABELS[i]);
+            button.setTextSize(14);
+            button.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            NovaStyle.button(button, 0, 0xFFC4DCD8, 0, 10, 10);
+            button.setPadding(NovaStyle.dp(this, 12), 0, NovaStyle.dp(this, 12), 0);
+            button.setFocusable(true);
+            button.setClickable(true);
+            button.setOnClickListener(view -> showTab(index));
+            tabs.addView(button, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, NovaStyle.dp(this, 44)));
+        }
+        Button play = findViewById(R.id.play);
+        NovaStyle.button(play, NovaStyle.AMBER, 0xFF1B1204, 0, 30, 10);
+        play.setOnClickListener(view -> {
             if (new File(getFilesDir(), "disc.img").isFile()) {
-                view.setEnabled(false);
+                NovaStyle.enable(view, false);
                 startActivity(settings.gameIntent(this));
             }
         });
-        findViewById(R.id.import_disc).setOnClickListener(view -> choose());
-        findViewById(R.id.import_cancel).setOnClickListener(view -> {
-            cancelImport = true;
+        Button disc = findViewById(R.id.import_disc);
+        NovaStyle.button(disc, 0xFF0B242B, NovaStyle.TEXT, NovaStyle.OUTLINE, 22, 8);
+        disc.setOnClickListener(view -> choose());
+        Button cancel = findViewById(R.id.import_cancel);
+        NovaStyle.button(cancel, 0xFF0B242B, NovaStyle.TEXT, NovaStyle.OUTLINE, 22, 8);
+        cancel.setOnClickListener(view -> cancelImport = true);
+        Button background = findViewById(R.id.background);
+        NovaStyle.button(background, 0xFF0B242B, NovaStyle.TEXT, NovaStyle.OUTLINE, 10, 10);
+        background.setOnClickListener(view -> open("image/*", PICK_BACKGROUND));
+        Button remove = findViewById(R.id.background_remove);
+        NovaStyle.button(remove, NovaStyle.SURFACE, NovaStyle.TEXT, 0, 10, 10);
+        remove.setOnClickListener(view -> {
+            wallpaperFile().delete();
+            showWallpaper(null);
         });
-        bindSpinner(R.id.render_scale, "scale", Settings.SCALES.length, 1);
-        bindSpinner(R.id.aspect, "aspect", Settings.ASPECTS.length, 0);
-        bindSwitch(R.id.vsync, "vsync");
-        bindSwitch(R.id.etc2, "etc2");
-        bindSwitch(R.id.fps, "fps", false);
-        bindSwitch(R.id.touch, "touch");
-        bindSwitch(R.id.touch_editor, "editor", false);
-        bindSwitch(R.id.keep_screen_on, "keepScreenOn");
-        SeekBar volume = findViewById(R.id.volume);
+        showTab(tab);
+        updateStatus();
+        loadWallpaper();
+    }
+
+    private void hideBars() {
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            android.view.WindowInsetsController controller = getWindow().getDecorView().getWindowInsetsController();
+            if (controller == null) return;
+            controller.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            controller.hide(android.view.WindowInsets.Type.systemBars());
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused) hideBars();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putInt("tab", tab);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        int step = event.getKeyCode() == KeyEvent.KEYCODE_BUTTON_L1 ? -1
+            : event.getKeyCode() == KeyEvent.KEYCODE_BUTTON_R1 ? 1 : 0;
+        if (step == 0) return super.dispatchKeyEvent(event);
+        if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+            showTab((tab + step + TAB_IDS.length) % TAB_IDS.length);
+            findViewById(TAB_IDS[tab]).requestFocus();
+        }
+        return true;
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (tab == HOME) super.onBackPressed();
+        else showTab(HOME);
+    }
+
+    private void showTab(int index) {
+        tab = index;
+        for (int i = 0; i < TAB_IDS.length; ++i) findViewById(TAB_IDS[i]).setSelected(i == index);
+        findViewById(R.id.home).setVisibility(index == HOME ? View.VISIBLE : View.GONE);
+        findViewById(R.id.panel).setVisibility(index == HOME ? View.GONE : View.VISIBLE);
+        scene.setPanel(index != HOME);
+        rows.removeAllViews();
+        if (index == HOME) {
+            showProfiles(findViewById(R.id.profiles));
+            return;
+        }
+        findViewById(R.id.panel).scrollTo(0, 0);
+        TextView title = new TextView(this);
+        title.setText(TAB_LABELS[index]);
+        title.setTextSize(25);
+        title.setTextColor(NovaStyle.TEXT);
+        title.setTypeface(getResources().getFont(R.font.oxanium_bold));
+        title.setPadding(0, NovaStyle.dp(this, 6), 0, NovaStyle.dp(this, 4));
+        rows.addView(title);
+        if (index == GRAPHICS) showGraphics();
+        else if (index == SOUND) showSound();
+        else if (index == CONTROLS) showControls();
+        else if (index == SAVES) showSaves();
+        else showAdvanced();
+    }
+
+    private void showProfiles(LinearLayout target) {
+        int scale = settings.index("scale", Settings.SCALES.length, 1);
+        int selected = scale == 0 ? 0 : scale == 1 ? 1 : scale == 3 ? 2 : -1;
+        segments(target, new String[] {getString(R.string.profile_eco), getString(R.string.profile_balanced),
+            getString(R.string.profile_quality)}, selected, value -> {
+                settings.put("scale", PROFILE_SCALES[value]);
+                if (tab == GRAPHICS) selectSegment(findViewById(R.id.render_scale), PROFILE_SCALES[value]);
+            });
+    }
+
+    private void showGraphics() {
+        LinearLayout profiles = controls();
+        showProfiles(profiles);
+        row(getString(R.string.profile), getString(R.string.profile_hint), profiles);
+        LinearLayout scale = controls();
+        scale.setId(R.id.render_scale);
+        segments(scale, new String[] {"0.75×", "1×", "1.5×", "2×"}, settings.index("scale", Settings.SCALES.length, 1), value -> {
+            settings.put("scale", value);
+            selectSegment(profiles, value == 0 ? 0 : value == 1 ? 1 : value == 3 ? 2 : -1);
+        });
+        row(getString(R.string.resolution), getString(R.string.resolution_hint), scale);
+        LinearLayout aspect = controls();
+        segments(aspect, new String[] {"4:3", "16:9"}, settings.index("aspect", Settings.ASPECTS.length, 0),
+            value -> settings.put("aspect", value));
+        row(getString(R.string.aspect), getString(R.string.aspect_hint), aspect);
+        toggle(R.id.fps, R.string.fps, R.string.fps_hint, "fps", false);
+        note(R.string.performance_note);
+    }
+
+    private void showSound() {
+        SeekBar volume = new SeekBar(this);
+        volume.setId(R.id.volume);
+        volume.setMax(100);
         volume.setProgress(settings.index("volume", 101, 100));
-        volumeLabel(volume.getProgress());
+        volume.setProgressTintList(android.content.res.ColorStateList.valueOf(NovaStyle.TEAL));
+        volume.setThumbTintList(android.content.res.ColorStateList.valueOf(NovaStyle.AMBER));
+        LinearLayout holder = controls();
+        holder.addView(volume, new LinearLayout.LayoutParams(NovaStyle.dp(this, 280), NovaStyle.dp(this, 48)));
+        TextView label = row(getString(R.string.volume, volume.getProgress()), getString(R.string.volume_hint), holder);
+        volume.setContentDescription(getString(R.string.volume_hint));
         volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
-                volumeLabel(value);
+                label.setText(getString(R.string.volume, value));
                 if (fromUser) settings.put("volume", value);
             }
             public void onStartTrackingTouch(SeekBar bar) {}
             public void onStopTrackingTouch(SeekBar bar) {}
         });
-        findViewById(R.id.settings_reset).setOnClickListener(view -> confirm(() -> {
-            settings.reset(); showLauncher();
-        }));
-        findViewById(R.id.touch_reset).setOnClickListener(view -> confirm(() -> {
+        LinearLayout language = controls();
+        segments(language, new String[] {"FR", "EN", "DE", "IT", "ES"},
+            settings.index("gameLanguage", Settings.GAME_LANGUAGES.length, 0), value -> settings.put("gameLanguage", value));
+        row(getString(R.string.game_language), getString(R.string.game_language_hint), language);
+    }
+
+    private void showControls() {
+        toggle(R.id.touch, R.string.touch, R.string.touch_hint, "touch", true);
+        toggle(R.id.touch_editor, R.string.touch_editor, R.string.touch_editor_hint, "editor", false);
+        toggle(R.id.keep_screen_on, R.string.keep_screen_on, R.string.keep_screen_on_hint, "keepScreenOn", true);
+        action(R.id.touch_reset, R.string.touch_reset, R.string.touch_reset_hint, R.string.reset, () -> confirm(() -> {
             File file = new File(getFilesDir(), "touch.json");
             if (file.exists() && !file.delete()) error(getString(R.string.io_error));
         }));
-        findViewById(R.id.cache_clear).setOnClickListener(view -> confirm(() -> {
+    }
+
+    private void showSaves() {
+        action(R.id.saves_export, R.string.saves_export, R.string.saves_export_hint, R.string.saves_export, () -> {
+            if (gameRunning()) error(getString(R.string.saves_running));
+            else if (!SaveArchive.exists(getFilesDir())) error(getString(R.string.saves_missing));
+            else {
+                String date = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(new java.util.Date());
+                launch(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("application/zip").putExtra(Intent.EXTRA_TITLE, "ohana-nova-saves-" + date + ".zip"), EXPORT_SAVES);
+            }
+        });
+        action(R.id.saves_import, R.string.saves_import, R.string.saves_import_hint, R.string.saves_import, () -> {
+            if (gameRunning()) error(getString(R.string.saves_running));
+            else open("*/*", IMPORT_SAVES);
+        });
+    }
+
+    private void showAdvanced() {
+        LinearLayout language = controls();
+        segments(language, getResources().getStringArray(R.array.language_labels), languageIndex(this), value -> {
+            if (value == languageIndex(this) || importing || busy) return;
+            getSharedPreferences("launcher", MODE_PRIVATE).edit().putInt("language", value).apply();
+            recreate();
+        });
+        language.setId(R.id.language);
+        row(getString(R.string.language), getString(R.string.language_hint), language);
+        toggle(R.id.vsync, R.string.vsync, R.string.vsync_hint, "vsync", true);
+        toggle(R.id.etc2, R.string.etc2, R.string.etc2_note, "etc2", true);
+        action(R.id.check_updates, R.string.check_updates, R.string.updates_hint, R.string.open, this::checkUpdates);
+        action(R.id.logs, R.string.logs, R.string.logs_hint, R.string.open, this::showLogs);
+        action(R.id.cache_clear, R.string.cache_clear, R.string.cache_hint, R.string.clear, () -> confirm(() -> {
             if (!deleteChildren(getCacheDir())) error(getString(R.string.io_error));
         }));
+        action(R.id.settings_reset, R.string.settings_reset, R.string.settings_reset_hint, R.string.reset, () -> confirm(() -> {
+            settings.reset();
+            showTab(tab);
+        }));
+        action(R.id.about, R.string.about, R.string.about_hint, R.string.open, this::showCommunity);
+        note(R.string.legal);
+        note(R.string.public_signing_notice);
         updateStatus();
+    }
+
+    private LinearLayout controls() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        return layout;
+    }
+
+    private Button pill(String label) {
+        Button button = new Button(this, null, 0);
+        button.setText(label);
+        button.setTextSize(14);
+        button.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        button.setFocusable(true);
+        button.setClickable(true);
+        NovaStyle.button(button, NovaStyle.SURFACE, NovaStyle.TEXT, 0, 10, 10);
+        button.setMinimumWidth(NovaStyle.dp(this, 48));
+        int padding = NovaStyle.dp(this, 14);
+        button.setPadding(padding, 0, padding, 0);
+        return button;
+    }
+
+    private void addPill(LinearLayout target, Button button) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, NovaStyle.dp(this, 44));
+        if (target.getChildCount() > 0) params.setMarginStart(NovaStyle.dp(this, 5));
+        target.addView(button, params);
+    }
+
+    private void segments(LinearLayout target, String[] labels, int selected, IntConsumer action) {
+        target.removeAllViews();
+        for (int i = 0; i < labels.length; ++i) {
+            int index = i;
+            Button button = pill(labels[i]);
+            button.setOnClickListener(view -> {
+                selectSegment(target, index);
+                action.accept(index);
+            });
+            addPill(target, button);
+        }
+        selectSegment(target, selected);
+    }
+
+    private static void selectSegment(LinearLayout target, int selected) {
+        if (target == null) return;
+        for (int i = 0; i < target.getChildCount(); ++i) target.getChildAt(i).setSelected(i == selected);
+    }
+
+    private TextView row(String label, String hint, View control) {
+        LinearLayout row = controls();
+        row.setMinimumHeight(NovaStyle.dp(this, 58));
+        row.setPadding(0, NovaStyle.dp(this, 6), 0, NovaStyle.dp(this, 6));
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        TextView title = new TextView(this);
+        title.setText(label);
+        title.setTextSize(15);
+        title.setTextColor(NovaStyle.TEXT);
+        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        words.addView(title);
+        TextView detail = new TextView(this);
+        detail.setText(hint);
+        detail.setTextSize(12.5f);
+        detail.setTextColor(NovaStyle.MUTED);
+        words.addView(detail);
+        row.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.setMarginStart(NovaStyle.dp(this, 16));
+        row.addView(control, params);
+        rows.addView(row);
+        View line = new View(this);
+        line.setBackgroundColor(0xFF21454B);
+        rows.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, NovaStyle.dp(this, 1)));
+        return title;
+    }
+
+    private void toggle(int id, int label, int hint, String key, boolean fallback) {
+        LinearLayout target = controls();
+        target.setId(id);
+        segments(target, new String[] {getString(R.string.yes), getString(R.string.no)},
+            settings.flag(key, fallback) ? 0 : 1, value -> settings.put(key, value == 0));
+        for (int i = 0; i < 2; ++i) target.getChildAt(i).setContentDescription(
+            getString(label) + ", " + getString(i == 0 ? R.string.yes : R.string.no));
+        row(getString(label), getString(hint), target);
+    }
+
+    private void action(int id, int label, int hint, int button, Runnable action) {
+        LinearLayout target = controls();
+        Button view = pill(getString(button));
+        view.setId(id);
+        view.setContentDescription(getString(label));
+        view.setOnClickListener(clicked -> { if (!importing && !busy) action.run(); });
+        addPill(target, view);
+        row(getString(label), getString(hint), target);
+    }
+
+    private void note(int text) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextSize(12.5f);
+        view.setTextColor(NovaStyle.MUTED);
+        view.setPadding(0, NovaStyle.dp(this, 10), 0, NovaStyle.dp(this, 4));
+        rows.addView(view);
+    }
+
+    private File wallpaperFile() {
+        return new File(getFilesDir(), "launcher-background.jpg");
+    }
+
+    private void showWallpaper(android.graphics.Bitmap bitmap) {
+        scene.setWallpaper(bitmap);
+        findViewById(R.id.background_remove).setVisibility(bitmap == null ? View.GONE : View.VISIBLE);
+    }
+
+    private android.graphics.Bitmap decode(android.graphics.ImageDecoder.Source source) throws IOException {
+        return android.graphics.ImageDecoder.decodeBitmap(source, (decoder, info, origin) -> {
+            decoder.setAllocator(android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE);
+            int largest = Math.max(info.getSize().getWidth(), info.getSize().getHeight());
+            decoder.setTargetSampleSize(Math.max(1, (largest + 3199) / 3200));
+        });
+    }
+
+    private void loadWallpaper() {
+        showWallpaper(null);
+        File file = wallpaperFile();
+        worker.execute(() -> {
+            if (!file.isFile()) return;
+            try {
+                android.graphics.Bitmap bitmap = decode(android.graphics.ImageDecoder.createSource(file));
+                runOnUiThread(() -> { if (!isDestroyed()) showWallpaper(bitmap); });
+            } catch (IOException exception) {
+                file.delete();
+            }
+        });
+    }
+
+    private void saveWallpaper(Uri uri) {
+        busy = true;
+        updateStatus();
+        worker.execute(() -> {
+            android.graphics.Bitmap bitmap = null;
+            File temporary = new File(getFilesDir(), "launcher-background.pending");
+            try {
+                android.graphics.Bitmap decoded = decode(android.graphics.ImageDecoder.createSource(getContentResolver(), uri));
+                try (FileOutputStream output = new FileOutputStream(temporary)) {
+                    if (!decoded.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, output)) throw new IOException();
+                }
+                if (!temporary.renameTo(wallpaperFile())) throw new IOException();
+                bitmap = decoded;
+            } catch (IOException | RuntimeException exception) {
+                android.util.Log.w("Foxhollow", "background", exception);
+            } finally {
+                temporary.delete();
+            }
+            android.graphics.Bitmap result = bitmap;
+            runOnUiThread(() -> {
+                busy = false;
+                if (isFinishing() || isDestroyed()) return;
+                updateStatus();
+                if (result != null) showWallpaper(result);
+                else error(getString(R.string.background_error));
+            });
+        });
+    }
+
+    private boolean gameRunning() {
+        android.app.ActivityManager manager = (android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE);
+        java.util.List<android.app.ActivityManager.RunningAppProcessInfo> processes = manager.getRunningAppProcesses();
+        if (processes != null) for (android.app.ActivityManager.RunningAppProcessInfo process : processes)
+            if (process.processName.equals(getPackageName() + ":game")) return true;
+        return false;
+    }
+
+    private void transferSaves(Uri uri, boolean export) {
+        if (gameRunning()) {
+            error(getString(R.string.saves_running));
+            return;
+        }
+        busy = true;
+        updateStatus();
+        worker.execute(() -> {
+            boolean success = false;
+            try {
+                if (export) {
+                    try (OutputStream output = getContentResolver().openOutputStream(uri, "wt")) {
+                        if (output == null) throw new IOException();
+                        SaveArchive.write(getFilesDir(), output);
+                    }
+                } else {
+                    try (InputStream input = getContentResolver().openInputStream(uri)) {
+                        if (input == null) throw new IOException();
+                        SaveArchive.restore(input, getFilesDir());
+                    }
+                }
+                success = true;
+            } catch (IOException | RuntimeException exception) {
+                android.util.Log.w("Foxhollow", "saves", exception);
+            }
+            int message = success ? (export ? R.string.saves_exported : R.string.saves_imported)
+                : export ? R.string.io_error : R.string.saves_invalid;
+            runOnUiThread(() -> {
+                busy = false;
+                if (isFinishing() || isDestroyed()) return;
+                updateStatus();
+                error(getString(message));
+            });
+        });
     }
 
     private void showLogs() {
@@ -228,7 +625,7 @@ public final class LauncherActivity extends Activity {
             javax.net.ssl.HttpsURLConnection connection = null;
             try {
                 connection = (javax.net.ssl.HttpsURLConnection)new java.net.URL(
-                    "https://api.github.com/repos/Player124413/foxhollow/releases/latest").openConnection();
+                    "https://api.github.com/repos/OhanaStudioGame/foxhollow/releases/latest").openConnection();
                 connection.setConnectTimeout(10000);
                 connection.setReadTimeout(10000);
                 connection.setRequestProperty("Accept", "application/vnd.github+json");
@@ -249,7 +646,7 @@ public final class LauncherActivity extends Activity {
                         }
                         org.json.JSONObject release = new org.json.JSONObject(output.toString("UTF-8"));
                         String candidate = release.getString("html_url");
-                        if (!candidate.startsWith("https://github.com/Player124413/foxhollow/releases/tag/"))
+                        if (!candidate.startsWith("https://github.com/OhanaStudioGame/foxhollow/releases/tag/"))
                             throw new java.io.IOException();
                         tag = release.getString("tag_name");
                         releaseUrl = candidate;
@@ -284,28 +681,6 @@ public final class LauncherActivity extends Activity {
         });
     }
 
-    private void bindSpinner(int id, String key, int count, int fallback) {
-        Spinner spinner = findViewById(id);
-        spinner.setSelection(settings.index(key, count, fallback));
-        spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            public void onItemSelected(AdapterView<?> parent, View view, int position, long itemId) {
-                settings.put(key, position);
-            }
-            public void onNothingSelected(AdapterView<?> parent) {}
-        });
-    }
-
-    private void bindSwitch(int id, String key) { bindSwitch(id, key, true); }
-    private void bindSwitch(int id, String key, boolean fallback) {
-        Switch widget = findViewById(id);
-        widget.setChecked(settings.flag(key, fallback));
-        widget.setOnCheckedChangeListener((button, checked) -> settings.put(key, checked));
-    }
-
-    private void volumeLabel(int value) {
-        ((TextView)findViewById(R.id.volume_label)).setText(getString(R.string.volume, value));
-    }
-
     private void confirm(Runnable action) {
         new AlertDialog.Builder(this).setMessage(R.string.confirm)
             .setNegativeButton(android.R.string.cancel, null)
@@ -330,32 +705,77 @@ public final class LauncherActivity extends Activity {
 
     private void updateStatus() {
         File disc = new File(getFilesDir(), "disc.img");
-        findViewById(R.id.logs).setEnabled(!importing && !loadingLogs);
-        ((TextView)findViewById(R.id.logs)).setText(loadingLogs ? R.string.logs_loading : R.string.logs);
-        findViewById(R.id.language).setEnabled(!importing);
-        findViewById(R.id.check_updates).setEnabled(!importing && !checkingUpdates);
-        ((TextView)findViewById(R.id.check_updates)).setText(checkingUpdates ? R.string.checking_updates : R.string.check_updates);
-        findViewById(R.id.play).setEnabled(!importing && disc.isFile());
-        findViewById(R.id.import_disc).setEnabled(!importing);
+        boolean ready = disc.isFile();
+        boolean free = !importing && !busy;
+        Button logs = findViewById(R.id.logs);
+        if (logs != null) {
+            NovaStyle.enable(logs, free && !loadingLogs);
+            Button updates = findViewById(R.id.check_updates);
+            NovaStyle.enable(updates, free && !checkingUpdates);
+            logs.setText(loadingLogs ? R.string.logs_loading : R.string.open);
+            updates.setText(checkingUpdates ? R.string.checking_updates : R.string.open);
+        }
+        NovaStyle.enable(findViewById(R.id.play), free && ready);
+        NovaStyle.enable(findViewById(R.id.background), free);
+        NovaStyle.enable(findViewById(R.id.background_remove), free);
+        Button change = findViewById(R.id.import_disc);
+        NovaStyle.enable(change, free);
+        change.setText(ready ? R.string.disc_change : R.string.import_disc);
+        change.setVisibility(importing ? View.GONE : View.VISIBLE);
         findViewById(R.id.import_progress).setVisibility(importing ? View.VISIBLE : View.GONE);
         findViewById(R.id.import_cancel).setVisibility(importing ? View.VISIBLE : View.GONE);
-        if (!importing) ((TextView)findViewById(R.id.disc_status)).setText(disc.isFile()
+        findViewById(R.id.pad_hint).setVisibility(padConnected() ? View.VISIBLE : View.INVISIBLE);
+        if (!importing) ((TextView)findViewById(R.id.disc_status)).setText(ready
             ? getString(R.string.disc_ready, android.text.format.Formatter.formatFileSize(this, disc.length()))
             : getString(R.string.disc_missing));
     }
 
+    private static boolean padConnected() {
+        for (int id : android.view.InputDevice.getDeviceIds()) {
+            android.view.InputDevice device = android.view.InputDevice.getDevice(id);
+            if (device != null && !device.isVirtual()
+                && device.supportsSource(android.view.InputDevice.SOURCE_GAMEPAD)) return true;
+        }
+        return false;
+    }
+
+    private void open(String type, int request) {
+        launch(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type), request);
+    }
+
+    private void launch(Intent intent, int request) {
+        if (importing || busy) return;
+        try {
+            startActivityForResult(intent, request);
+        } catch (android.content.ActivityNotFoundException exception) {
+            error(getString(R.string.link_error));
+        }
+    }
+
     private void choose() {
-        if (importing) return;
-        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("*/*");
-        startActivityForResult(intent, PICK_DISC);
+        open("*/*", PICK_DISC);
     }
 
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request != PICK_DISC || importing || result != RESULT_OK || data == null || data.getData() == null) return;
+        if (importing || busy || result != RESULT_OK || data == null || data.getData() == null) return;
+        if (request == PICK_BACKGROUND) {
+            saveWallpaper(data.getData());
+            return;
+        }
+        if (request == EXPORT_SAVES) {
+            transferSaves(data.getData(), true);
+            return;
+        }
+        if (request == IMPORT_SAVES) {
+            Uri archive = data.getData();
+            new AlertDialog.Builder(this).setMessage(R.string.saves_confirm)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, (dialog, which) -> transferSaves(archive, false)).show();
+            return;
+        }
+        if (request != PICK_DISC) return;
         importing = true;
         updateStatus();
         Uri uri = data.getData();

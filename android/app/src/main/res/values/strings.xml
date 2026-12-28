@@ -1,6 +1,4 @@
 <resources>
-  <string name="app_name">Foxhollow</string>
-  <string name="subtitle">STAR FOX ADVENTURES · ANDROID</string>
   <string name="play">Play</string>
   <string name="import_disc">Select / replace game image</string>
   <string name="disc_missing">No game image selected</string>
@@ -8,13 +6,11 @@
   <string name="import_progress">Importing: %1$d MiB</string>
   <string name="import_error">Could not import image. Check the file format and free storage.\n%1$s</string>
   <string name="graphics">Graphics</string>
-  <string name="renderer">Graphics API</string>
   <string name="resolution">Render scale</string>
   <string name="aspect">Aspect ratio</string>
   <string name="fps">FPS counter</string>
   <string name="vsync">Vertical sync</string>
   <string name="volume">Volume: %1$d%%</string>
-  <string name="sound">Audio and controls</string>
   <string name="touch">Touch controls</string>
   <string name="touch_editor">Open controls editor at launch</string>
   <string name="touch_reset">Reset control layout</string>
@@ -26,17 +22,6 @@
   <string name="import_cancel">Cancel</string>
   <string name="legal">You need your own legally obtained Star Fox Adventures image: ISO, RVZ or WIA. Game data is not included in the APK.</string>
   <string name="performance_note">The target is 60 FPS. Lower the render scale if performance is insufficient. Changes apply on the next launch.</string>
-  <string name="renderer_opengles">OpenGL ES</string>
-  <string-array name="scale_labels">
-    <item>0.75× · performance</item>
-    <item>1× · standard</item>
-    <item>1.5×</item>
-    <item>2× · high quality</item>
-  </string-array>
-  <string-array name="aspect_labels">
-    <item>4:3 · original</item>
-    <item>16:9 · widescreen</item>
-  </string-array>
   <string name="language">Language</string>
   <string name="check_updates">Check for updates</string>
   <string name="checking_updates">Checking GitHub releases…</string>
@@ -50,14 +35,10 @@
   <string name="telegram">Telegram channel</string>
   <string name="upstream">Original repository</string>
   <string name="close">Close</string>
-  <string name="link_error">No app is available to open this link.</string>
-  <string-array name="language_labels">
-    <item>English</item>
-    <item>Русский</item>
-  </string-array>
+  <string name="link_error">No app is available to open this.</string>
   <string name="public_signing_notice">Public debug signing key: install updates only from a trusted source.</string>
   <string name="etc2">ETC2 texture compression</string>
-  <string name="etc2_note">Compresses supported static CMPR/BC1 textures when the GPU supports ETC2. Uses a disk cache; first loading may take longer. Changes apply on the next launch.</string>
+  <string name="etc2_note">Lighter textures. The first load may take longer.</string>
   <string name="logs">Logs</string>
   <string name="logs_copy">Copy</string>
   <string name="logs_share">Share file</string>
@@ -66,4 +47,58 @@
   <string name="logs_copied">Logs copied</string>
   <string name="logs_error">Could not share logs. Check available storage and installed apps.</string>
   <string name="logs_loading">Collecting logs…</string>
+  <string name="app_name" translatable="false">Ohana Nova</string>
+  <string name="game_title" translatable="false">Star Fox\nAdventures</string>
+  <string-array translatable="false" name="language_labels">
+    <item>English</item>
+    <item>Русский</item>
+    <item>Français</item>
+  </string-array>
+  <string name="tab_home">Home</string>
+  <string name="tab_sound">Sound and language</string>
+  <string name="tab_controls">Controls</string>
+  <string name="tab_saves">Saves</string>
+  <string name="tab_advanced">Advanced</string>
+  <string name="disc_change">Change image</string>
+  <string name="background">Background</string>
+  <string name="background_remove">Remove</string>
+  <string name="background_error">This picture could not be used. Try another one.</string>
+  <string name="profile">Graphics profile</string>
+  <string name="profile_eco">Battery saver</string>
+  <string name="profile_balanced">Balanced</string>
+  <string name="profile_quality">Quality</string>
+  <string name="profile_hint">Sets the render scale for you</string>
+  <string name="resolution_hint">Higher is sharper but heavier</string>
+  <string name="aspect_hint">Original or widescreen</string>
+  <string name="fps_hint">Shown while playing</string>
+  <string name="volume_hint">Overall game volume</string>
+  <string name="game_language">Game language</string>
+  <string name="game_language_hint">Depends on the languages on your disc</string>
+  <string name="touch_hint">Buttons shown on screen</string>
+  <string name="touch_editor_hint">Move and resize each button</string>
+  <string name="touch_reset_hint">Restores the default positions</string>
+  <string name="keep_screen_on_hint">While you are playing</string>
+  <string name="saves_export">Export</string>
+  <string name="saves_export_hint">Stores your saves in a zip file</string>
+  <string name="saves_import">Import</string>
+  <string name="saves_import_hint">Your current saves are backed up first</string>
+  <string name="saves_confirm">Replace the current saves with the ones in this file?</string>
+  <string name="saves_exported">Saves exported.</string>
+  <string name="saves_imported">Saves imported.</string>
+  <string name="saves_missing">There are no saves to export yet.</string>
+  <string name="saves_invalid">This file does not contain valid saves.</string>
+  <string name="saves_running">Close the game first, then try again.</string>
+  <string name="language_hint">Language of this launcher</string>
+  <string name="vsync_hint">Prevents screen tearing</string>
+  <string name="updates_hint">Looks for a new release on GitHub</string>
+  <string name="logs_hint">Useful when something goes wrong</string>
+  <string name="cache_hint">Use it if graphics look wrong</string>
+  <string name="settings_reset_hint">Your saves are kept</string>
+  <string name="about_hint">The projects behind this port</string>
+  <string name="pad_hint">L1 / R1  Switch tab     A  Select     B  Back</string>
+  <string name="yes">Yes</string>
+  <string name="no">No</string>
+  <string name="open">Open</string>
+  <string name="reset">Reset</string>
+  <string name="clear">Clear</string>
 </resources>
