@@ -47,13 +47,6 @@
   <string name="logs_copied">Logs copied</string>
   <string name="logs_error">Could not share logs. Check available storage and installed apps.</string>
   <string name="logs_loading">Collecting logs…</string>
-  <string name="app_name" translatable="false">Ohana Nova</string>
-  <string name="game_title" translatable="false">Star Fox\nAdventures</string>
-  <string-array translatable="false" name="language_labels">
-    <item>English</item>
-    <item>Русский</item>
-    <item>Français</item>
-  </string-array>
   <string name="tab_home">Home</string>
   <string name="tab_sound">Sound and language</string>
   <string name="tab_controls">Controls</string>

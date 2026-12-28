@@ -21,24 +21,27 @@ class LauncherResourcesTest(unittest.TestCase):
         self.assertNotIn("android.permission.READ_LOGS", [node.get(android + "name") for node in manifest.findall("uses-permission")])
 
     def test_translations(self):
-        en = ET.parse(ROOT / "values/strings.xml").getroot()
-        ru = ET.parse(ROOT / "values-ru/strings.xml").getroot()
-        english = {node.attrib["name"]: node for node in en}
-        russian = {node.attrib["name"]: node for node in ru}
-        self.assertEqual(english.keys(), russian.keys())
-        for key in english:
-            a, b = english[key], russian[key]
-            self.assertEqual(a.tag, b.tag)
-            self.assertEqual(len(a), len(b))
-            self.assertEqual(re.findall(r"%\d+\$[ds]", "".join(a.itertext())),
-                             re.findall(r"%\d+\$[ds]", "".join(b.itertext())))
-        for entries in (english, russian):
+        translations = [{node.attrib["name"]: node for node in ET.parse(ROOT / folder / "strings.xml").getroot()}
+                        for folder in ("values", "values-ru", "values-fr")]
+        english = translations[0]
+        for translated in translations[1:]:
+            self.assertEqual(english.keys(), translated.keys())
+            for key in english:
+                a, b = english[key], translated[key]
+                self.assertEqual(a.tag, b.tag)
+                self.assertEqual(len(a), len(b))
+                self.assertEqual(re.findall(r"%\d+\$[ds]", "".join(a.itertext())),
+                                 re.findall(r"%\d+\$[ds]", "".join(b.itertext())))
+            self.assertNotEqual(english["community_message"].text, translated["community_message"].text)
+        for entries in translations:
             message = entries["community_message"].text
             self.assertIn("Ranger Fox", message)
             self.assertIn("https://t.me/player1444ports", message)
             self.assertIn("https://github.com/JackPriceBurns/foxhollow", message)
-            self.assertEqual([item.text for item in entries["language_labels"]], ["English", "Русский"])
-        self.assertNotEqual(english["community_message"].text, russian["community_message"].text)
+
+    def test_language_labels(self):
+        brand = {node.attrib["name"]: node for node in ET.parse(ROOT / "values/brand.xml").getroot()}
+        self.assertEqual([item.text for item in brand["language_labels"]], ["English", "Русский", "Français"])
 
 
 if __name__ == "__main__":
