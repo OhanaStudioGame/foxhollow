@@ -62,7 +62,7 @@
   <string name="profile_quality">Качество</string>
   <string name="profile_hint">Сам выбирает масштаб рендера</string>
   <string name="resolution_hint">Чем выше, тем чётче и тяжелее</string>
-  <string name="aspect_hint">Оригинал или широкий экран</string>
+  <string name="aspect_hint">Весь экран: без полос, интерфейс чуть шире</string>
   <string name="fps_hint">Показывается во время игры</string>
   <string name="volume_hint">Общая громкость игры</string>
   <string name="game_language">Язык игры</string>
@@ -110,4 +110,5 @@
   <string name="camera_invert_x_hint">Если камера вращается не туда</string>
   <string name="camera_invert_y">Инверсия по вертикали</string>
   <string name="camera_invert_y_hint">Как в авиасимуляторах</string>
+  <string name="aspect_full">Весь экран</string>
 </resources>

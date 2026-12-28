@@ -200,6 +200,7 @@ int main(int argc, char**) {
   assert(!fhTouchMenuOpen());
   auto changed = load(path);
   assert(changed["controls"].size() == 14);
+  assert(changed["sensitivity"].get<float>() == 1.f);
   assert(changed["controls"][2][0].get<float>() < fh::touch::defaults[2].x - .04f);
   assert(!std::filesystem::exists(path / "touch.json.tmp"));
   click("Menu"); click("Reset controls"); click("Cancel");

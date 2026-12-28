@@ -30,7 +30,10 @@ bool enabled = true;
 bool showFps = false;
 bool releaseGuard = false;
 bool saveFailed = false;
-float opacity = .45f, deadzone = .15f;
+float opacity = .45f, deadzone = .15f, sensitivity = 1.f;
+std::array<bool, fh::touch::defaults.size()> pressed{};
+bool french = false;
+const char* text(const char* english, const char* translated) { return french ? translated : english; }
 std::string path;
 constexpr int cameraContact = -3;
 struct Contact { SDL_TouchID device; SDL_FingerID finger; int control; float x, y; };
@@ -39,12 +42,13 @@ int contactCount = 0;
 std::array<ImVec2, 2> thumbTargets{};
 std::array<fh::touch::Thumb, 2> thumbs{};
 auto previousControls = controls;
-float previousOpacity = opacity, previousDeadzone = deadzone;
+float previousOpacity = opacity, previousDeadzone = deadzone, previousSensitivity = sensitivity;
 void snapshot() {
   previousControls = controls;
   previousMenu = menuControl;
   previousOpacity = opacity;
   previousDeadzone = deadzone;
+  previousSensitivity = sensitivity;
 }
 
 bool save() {
@@ -52,6 +56,7 @@ bool save() {
   data["menu"] = {menuControl.x, menuControl.y, menuControl.radius};
   data["opacity"] = opacity;
   data["deadzone"] = deadzone;
+  data["sensitivity"] = sensitivity;
   data["controls"] = nlohmann::json::array();
   for (auto& c : controls) data["controls"].push_back({c.x, c.y, c.radius});
   std::ofstream file(path + ".tmp");
@@ -66,6 +71,8 @@ extern "C" void fhTouchInit(const char* userPath) {
   enabled = !touch || std::string(touch) != "0";
   const char* editor = std::getenv("FOXHOLLOW_TOUCH_EDITOR");
   editing = editor && std::string(editor) == "1";
+  const char* language = std::getenv("FOXHOLLOW_UI_LANGUAGE");
+  french = language && std::string(language) == "fr";
   const char* fps = std::getenv("FOXHOLLOW_SHOW_FPS");
   showFps = fps && std::string(fps) == "1";
   snapshot();
@@ -87,7 +94,8 @@ extern "C" void fhTouchInit(const char* userPath) {
     }
     float a = data.at("opacity").get<float>();
     float d = data.at("deadzone").get<float>();
-    if (!std::isfinite(a) || !std::isfinite(d)) return;
+    float s = data.value("sensitivity", 1.f);
+    if (!std::isfinite(a) || !std::isfinite(d) || !std::isfinite(s)) return;
     auto loadedMenu = fh::touch::defaultMenu;
     if (data.contains("menu")) {
       auto& menu = data.at("menu");
@@ -101,6 +109,7 @@ extern "C" void fhTouchInit(const char* userPath) {
     controls = loaded;
     opacity = std::clamp(a, .1f, 1.f);
     deadzone = std::clamp(d, 0.f, .5f);
+    sensitivity = std::clamp(s, .5f, 2.f);
     snapshot();
   } catch (const nlohmann::json::exception&) {}
 }
@@ -108,6 +117,7 @@ extern "C" void fhTouchInit(const char* userPath) {
 extern "C" void fhTouchUpdate(void) {
   PADStatus status{};
   thumbTargets = {};
+  pressed = {};
   auto* window = SDL_GetKeyboardFocus();
   if (!window || editing || menuOpen || quitPrompt || !enabled) {
     contactCount = 0;
@@ -162,12 +172,14 @@ extern "C" void fhTouchUpdate(void) {
       contacts[contactCount++] = {devices[d], finger.id, selected, finger.x, finger.y};
       cameraStick |= selected == 1;
       if (selected < 0) continue;
+      if (!releaseGuard) pressed[selected] = true;
       auto& c = editableControl(selected);
       if (selected < 2) {
         if (!releaseGuard) thumbTargets[selected] = ImVec2((finger.x - c.x) * w / (c.radius * unit),
                                                          (finger.y - c.y) * h / (c.radius * unit));
         auto axis = fh::touch::stick((finger.x - c.x) * w / (c.radius * unit),
-                                    (finger.y - c.y) * h / (c.radius * unit), deadzone);
+                                    (finger.y - c.y) * h / (c.radius * unit), deadzone,
+                                    selected == 0 ? sensitivity : 1.f);
         if (selected == 0) { status.stickX = axis[0]; status.stickY = axis[1]; }
         else { status.substickX = axis[0]; status.substickY = axis[1]; }
       } else if (std::hypot((finger.x - c.x) * w, (finger.y - c.y) * h) <= c.radius * unit * 1.4f) {
@@ -202,6 +214,7 @@ void cancel() {
   menuControl = previousMenu;
   opacity = previousOpacity;
   deadzone = previousDeadzone;
+  sensitivity = previousSensitivity;
   menuOpen = editing = false;
   saveFailed = false;
   release();
@@ -224,40 +237,104 @@ void percentage(const char* label, float& value, float low, float high) {
 void footer(float scale) {
   if (saveFailed) ImGui::TextColored(ImVec4(1, .3f, .3f, 1), "touch.json: I/O error");
   float width = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2.f;
-  if (ImGui::Button("Save controls", ImVec2(width, 44 * scale))) {
+  if (ImGui::Button(text("Save controls", "Enregistrer"), ImVec2(width, 44 * scale))) {
     saveFailed = path.empty() || !save();
     if (!saveFailed) menuOpen = editing = false;
     release();
   }
   ImGui::SameLine();
-  if (ImGui::Button("Cancel", ImVec2(width, 44 * scale))) cancel();
+  if (ImGui::Button(text("Cancel", "Annuler"), ImVec2(width, 44 * scale))) cancel();
+}
+ImU32 color(int r, int g, int b, float alpha) {
+  return IM_COL32(r, g, b, static_cast<int>(std::clamp(alpha, 0.f, 1.f) * 255.f + .5f));
+}
+void label(ImDrawList* draw, const char* value, ImVec2 center, float height, ImU32 tint) {
+  auto* font = ImGui::GetFont();
+  const auto extent = font->CalcTextSizeA(height, FLT_MAX, 0.f, value);
+  draw->AddText(font, height, ImVec2(center.x - extent.x / 2, center.y - extent.y / 2), tint, value);
+}
+void arrow(ImDrawList* draw, ImVec2 center, float dx, float dy, float length, float width, ImU32 tint) {
+  draw->AddTriangleFilled(ImVec2(center.x + dx * length, center.y + dy * length),
+                          ImVec2(center.x - dx * length * .6f - dy * width, center.y - dy * length * .6f + dx * width),
+                          ImVec2(center.x - dx * length * .6f + dy * width, center.y - dy * length * .6f - dx * width), tint);
+}
+void drawStick(ImDrawList* draw, ImVec2 center, float r, const fh::touch::Thumb& thumb, const char* name, bool active,
+               float alpha) {
+  const bool secondary = name != nullptr;
+  const float strong = std::min(1.f, alpha + .35f);
+  const auto accent = [&](float a) { return secondary ? color(255, 181, 71, a) : color(127, 227, 214, a); };
+  draw->AddCircleFilled(center, r, color(6, 20, 25, alpha * .8f), 64);
+  draw->AddCircle(center, r, accent(active ? strong : strong * .6f), 64, std::max(1.5f, r * .025f));
+  constexpr std::array<ImVec2, 4> directions{{{0, -1}, {1, 0}, {0, 1}, {-1, 0}}};
+  for (const auto& d : directions)
+    arrow(draw, ImVec2(center.x + d.x * r * .82f, center.y + d.y * r * .82f), d.x, d.y, r * .06f, r * .08f, accent(strong * .7f));
+  const ImVec2 knob(center.x + thumb.x * r * .5f, center.y + thumb.y * r * .5f);
+  draw->AddCircleFilled(ImVec2(knob.x, knob.y + r * .05f), r * .44f, color(0, 0, 0, alpha * .6f), 48);
+  draw->AddCircleFilled(knob, r * .42f, secondary ? color(92, 58, 18, strong) : color(18, 74, 80, strong), 48);
+  draw->AddCircleFilled(ImVec2(knob.x, knob.y - r * .05f), r * .31f,
+                        secondary ? color(132, 86, 30, strong) : color(32, 108, 112, strong), 48);
+  draw->AddCircle(knob, r * .42f, accent(strong), 48, std::max(1.5f, r * .03f));
+  if (name) label(draw, name, knob, r * .42f, color(238, 247, 245, strong));
+}
+void drawPill(ImDrawList* draw, ImVec2 center, float x, float y, bool active, bool warm, float alpha) {
+  const float strong = std::min(1.f, alpha + .35f);
+  const ImVec2 low(center.x - x, center.y - y), high(center.x + x, center.y + y);
+  draw->AddRectFilled(low, high, active ? color(127, 227, 214, strong * .75f) : color(10, 34, 41, std::min(1.f, alpha + .1f)), y);
+  draw->AddRect(low, high, warm ? color(255, 181, 71, strong) : color(127, 227, 214, strong), y, 0, std::max(1.5f, y * .07f));
+}
+void drawMenu(ImDrawList* draw, ImVec2 low, ImVec2 high, bool active, float alpha) {
+  const float height = high.y - low.y;
+  const ImVec2 center((low.x + high.x) / 2, (low.y + high.y) / 2);
+  drawPill(draw, center, (high.x - low.x) / 2 - 2, height / 2 - 2, active, true, alpha);
+  for (int line = -1; line <= 1; ++line) {
+    const float y = center.y + static_cast<float>(line) * height * .16f;
+    draw->AddRectFilled(ImVec2(center.x - height * .22f, y - height * .035f),
+                        ImVec2(center.x + height * .22f, y + height * .035f), color(238, 247, 245, alpha + .35f), height * .035f);
+  }
 }
 void drawControls(ImDrawList* draw, ImVec2 origin, ImVec2 size, bool preview) {
-  float unit = std::min(size.x, size.y);
+  const float unit = std::min(size.x, size.y);
+  const float alpha = preview ? .85f : opacity;
+  const float strong = std::min(1.f, alpha + .35f);
   for (size_t i = 0; i < controls.size(); ++i) {
     const auto& c = controls[i];
-    ImVec2 center(origin.x + c.x * size.x, origin.y + c.y * size.y);
-    float r = c.radius * unit;
-    bool highlight = preview && selected == static_cast<int>(i);
-    draw->AddCircleFilled(center, r, ImGui::GetColorU32(ImVec4(highlight ? .15f : .08f, .22f, .35f,
-                                                          preview ? .8f : opacity)), 48);
-    draw->AddCircle(center, r, highlight ? IM_COL32(90, 195, 255, 255) : IM_COL32(210, 225, 245, 180),
-                    48, highlight ? 3.f : 1.f);
+    const ImVec2 center(origin.x + c.x * size.x, origin.y + c.y * size.y);
+    const bool chosen = preview && selected == static_cast<int>(i);
+    const bool active = chosen || (!preview && pressed[i]);
+    const float r = c.radius * unit;
+    if (chosen) draw->AddCircle(center, r * 1.12f, color(255, 181, 71, 1.f), 64, 3.f);
     if (i < 2) {
-      auto& thumb = thumbs[i];
-      auto target = preview ? ImVec2() : thumbTargets[i];
-      thumb.follow(target.x, target.y, ImGui::GetIO().DeltaTime);
-      ImVec2 knob(center.x + thumb.x * r * .56f, center.y + thumb.y * r * .56f);
-      draw->AddCircle(center, r * .58f, IM_COL32(140, 175, 205, 100), 48, 1.f);
-      draw->AddCircleFilled(ImVec2(knob.x, knob.y + r * .05f), r * .38f,
-                            ImGui::GetColorU32(ImVec4(0, 0, 0, preview ? .5f : opacity)), 48);
-      draw->AddCircleFilled(knob, r * .36f,
-                            ImGui::GetColorU32(ImVec4(.24f, .48f, .67f, preview ? 1.f : std::min(1.f, opacity + .25f))), 48);
-      draw->AddCircle(knob, r * .36f, IM_COL32(195, 230, 255, 230), 48, 2.f);
-      center = knob;
+      const auto target = preview ? ImVec2() : thumbTargets[i];
+      thumbs[i].follow(target.x, target.y, ImGui::GetIO().DeltaTime);
+      drawStick(draw, center, r, thumbs[i], i == 1 ? c.label : nullptr, active, alpha);
+    } else if (i < 6) {
+      const bool filled = i < 4;
+      const float shown = active ? r * .94f : r;
+      const ImU32 accent = i == 3 ? color(255, 181, 71, strong) : color(127, 227, 214, strong);
+      draw->AddCircleFilled(center, shown, color(6, 20, 25, alpha), 48);
+      draw->AddCircleFilled(center, shown * .84f, active ? color(238, 247, 245, strong)
+                            : i == 2 ? color(58, 167, 156, alpha + .1f) : i == 3 ? color(214, 140, 38, alpha + .1f)
+                                     : color(16, 52, 60, alpha + .1f), 48);
+      draw->AddCircle(center, shown, accent, 48, std::max(1.5f, r * (filled ? .06f : .045f)));
+      label(draw, c.label, center, r * .95f, active ? color(6, 20, 25, 1.f) : color(238, 247, 245, strong));
+    } else if (i < 9) {
+      drawPill(draw, center, r, r * .66f, active, i == 8, alpha);
+      label(draw, c.label, center, r * .85f, active ? color(6, 20, 25, 1.f) : color(238, 247, 245, strong));
+    } else if (i == 9) {
+      drawPill(draw, center, r, r * .62f, active, false, alpha);
+      const ImU32 tint = active ? color(6, 20, 25, 1.f) : color(238, 247, 245, strong);
+      arrow(draw, ImVec2(center.x - r * .28f, center.y), 1, 0, r * .24f, r * .24f, tint);
+      for (float offset : {.18f, .42f})
+        draw->AddRectFilled(ImVec2(center.x + r * offset, center.y - r * .24f),
+                            ImVec2(center.x + r * (offset + .12f), center.y + r * .24f), tint);
+    } else {
+      constexpr std::array<ImVec2, 4> directions{{{0, -1}, {0, 1}, {-1, 0}, {1, 0}}};
+      const auto d = directions[i - 10];
+      const ImVec2 low(center.x - r * .86f, center.y - r * .86f), high(center.x + r * .86f, center.y + r * .86f);
+      draw->AddRectFilled(low, high, active ? color(127, 227, 214, strong * .75f) : color(10, 34, 41, alpha + .1f), r * .3f);
+      draw->AddRect(low, high, color(127, 227, 214, strong * .7f), r * .3f, 0, std::max(1.5f, r * .05f));
+      arrow(draw, center, d.x, d.y, r * .42f, r * .42f, active ? color(6, 20, 25, 1.f) : color(238, 247, 245, strong));
     }
-    auto text = ImGui::CalcTextSize(c.label);
-    draw->AddText(ImVec2(center.x - text.x / 2, center.y - text.y / 2), IM_COL32_WHITE, c.label);
   }
 }
 constexpr ImGuiWindowFlags panelFlags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings |
@@ -296,11 +373,24 @@ extern "C" void fhTouchDraw(void) {
     style.GrabRounding = 8;
     style.GrabMinSize = 24;
     style.ScrollbarSize = 26;
+    auto* colors = style.Colors;
+    colors[ImGuiCol_WindowBg] = ImVec4(.03f, .10f, .13f, .97f);
+    colors[ImGuiCol_PopupBg] = ImVec4(.04f, .13f, .16f, 1.f);
+    colors[ImGuiCol_Border] = ImVec4(.36f, .56f, .55f, .6f);
+    colors[ImGuiCol_Button] = ImVec4(.09f, .26f, .30f, 1.f);
+    colors[ImGuiCol_ButtonHovered] = ImVec4(.12f, .36f, .40f, 1.f);
+    colors[ImGuiCol_ButtonActive] = ImVec4(.18f, .50f, .52f, 1.f);
+    colors[ImGuiCol_FrameBg] = ImVec4(.07f, .20f, .23f, 1.f);
+    colors[ImGuiCol_FrameBgHovered] = ImVec4(.09f, .26f, .30f, 1.f);
+    colors[ImGuiCol_FrameBgActive] = ImVec4(.11f, .32f, .36f, 1.f);
+    colors[ImGuiCol_SliderGrab] = ImVec4(1.f, .71f, .28f, 1.f);
+    colors[ImGuiCol_SliderGrabActive] = ImVec4(1.f, .82f, .50f, 1.f);
     return style;
   }();
   ImGui::GetStyle() = baseStyle;
   ImGui::GetStyle().ScaleAllSizes(scale);
-  io.FontGlobalScale = scale * 1.25f;
+  const ImFont* font = io.FontDefault ? io.FontDefault : io.Fonts->Fonts[0];
+  io.FontGlobalScale = scale * 16.25f / font->FontSize;
   auto* background = ImGui::GetBackgroundDrawList();
   if (fhTouchMenuOpen()) background->AddRectFilled(ImVec2(0, 0), size, IM_COL32(10, 17, 28, 255));
   else if (enabled) drawControls(background, ImVec2(0, 0), size, false);
@@ -317,13 +407,15 @@ extern "C" void fhTouchDraw(void) {
     auto extent = fh::touch::menuSize(menuControl, size.x, size.y);
     ImGui::SetNextWindowPos(ImVec2(size.x * menuControl.x, size.y * menuControl.y), ImGuiCond_Always, ImVec2(.5f, .5f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-    ImGui::Begin("Touch toolbar", nullptr, panelFlags | ImGuiWindowFlags_AlwaysAutoResize);
-    if (ImGui::Button("Menu", ImVec2(extent[0], extent[1]))) openMenu();
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
+    ImGui::Begin("Touch toolbar", nullptr, panelFlags | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoBackground);
+    if (ImGui::InvisibleButton("Menu", ImVec2(extent[0], extent[1]))) openMenu();
+    drawMenu(ImGui::GetWindowDrawList(), ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), ImGui::IsItemActive(), opacity);
     const auto pos = ImGui::GetWindowPos();
     const auto bounds = ImGui::GetWindowSize();
     hudBounds = {pos.x / size.x, pos.y / size.y, (pos.x + bounds.x) / size.x, (pos.y + bounds.y) / size.y};
     ImGui::End();
-    ImGui::PopStyleVar();
+    ImGui::PopStyleVar(2);
   }
   if (editing) {
     float panelWidth = std::min(320 * scale, size.x * .44f);
@@ -375,15 +467,12 @@ extern "C" void fhTouchDraw(void) {
     ImVec2 menuCenter(origin.x + menuControl.x * canvas.x, origin.y + menuControl.y * canvas.y);
     ImVec2 menuMin(menuCenter.x - menuExtent[0] * fit / 2, menuCenter.y - menuExtent[1] * fit / 2);
     ImVec2 menuMax(menuCenter.x + menuExtent[0] * fit / 2, menuCenter.y + menuExtent[1] * fit / 2);
-    draw->AddRectFilled(menuMin, menuMax, IM_COL32(35, 68, 95, 240), 6 * scale);
-    draw->AddRect(menuMin, menuMax, selected == static_cast<int>(controls.size()) ? IM_COL32(90, 195, 255, 255) : IM_COL32_WHITE, 6 * scale);
-    auto menuText = ImGui::CalcTextSize("Menu");
-    draw->AddText(ImVec2(menuCenter.x - menuText.x / 2, menuCenter.y - menuText.y / 2), IM_COL32_WHITE, "Menu");
+    drawMenu(draw, menuMin, menuMax, selected == static_cast<int>(controls.size()), .85f);
     ImGui::End();
     ImGui::SetNextWindowPos(ImVec2(size.x - panelWidth, 0));
     ImGui::SetNextWindowSize(ImVec2(panelWidth, size.y));
     ImGui::Begin("Control layout", nullptr, panelFlags);
-    ImGui::TextUnformatted("Edit controls");
+    ImGui::TextUnformatted(text("Edit controls", "Modifier les boutons"));
     if (ImGui::BeginChild("Layout fields", ImVec2(0, -(saveFailed ? 90 : 60) * scale))) {
       ImGui::SetNextItemWidth(-FLT_MIN);
       if (ImGui::BeginCombo("##Control", editableControl(selected).label)) {
@@ -395,13 +484,13 @@ extern "C" void fhTouchDraw(void) {
         ImGui::EndCombo();
       }
       auto& c = editableControl(selected);
-      percentage("Position X", c.x, 0.f, 1.f);
-      percentage("Position Y", c.y, 0.f, 1.f);
-      percentage("Size", c.radius, .025f, .20f);
+      percentage(text("Position X", "Position horizontale"), c.x, 0.f, 1.f);
+      percentage(text("Position Y", "Position verticale"), c.y, 0.f, 1.f);
+      percentage(text("Size", "Taille"), c.radius, .025f, .20f);
       if (selected == static_cast<int>(controls.size())) fh::touch::constrainMenu(c, size.x, size.y);
       else fh::touch::constrain(c, size.x / size.y);
-      if (ImGui::Button("Reset selected", ImVec2(-FLT_MIN, 44 * scale))) c = selected == static_cast<int>(controls.size()) ? fh::touch::defaultMenu : fh::touch::defaults[selected];
-      if (ImGui::Button("Settings", ImVec2(-FLT_MIN, 44 * scale))) { editing = false; menuOpen = true; }
+      if (ImGui::Button(text("Reset selected", "Réinitialiser ce bouton"), ImVec2(-FLT_MIN, 44 * scale))) c = selected == static_cast<int>(controls.size()) ? fh::touch::defaultMenu : fh::touch::defaults[selected];
+      if (ImGui::Button(text("Settings", "Réglages"), ImVec2(-FLT_MIN, 44 * scale))) { editing = false; menuOpen = true; }
     }
     ImGui::EndChild();
     footer(scale);
@@ -410,24 +499,28 @@ extern "C" void fhTouchDraw(void) {
     ImGui::SetNextWindowPos(ImVec2(size.x / 2, size.y / 2), ImGuiCond_Always, ImVec2(.5f, .5f));
     ImGui::SetNextWindowSize(ImVec2(std::min(440 * scale, size.x * .94f), std::min(460 * scale, size.y * .94f)));
     ImGui::Begin("Touch settings", nullptr, panelFlags);
-    ImGui::TextUnformatted("Controls");
+    ImGui::TextUnformatted(text("Controls", "Commandes"));
     ImGui::SameLine();
     ImGui::TextDisabled("OpenGL ES");
     if (ImGui::BeginChild("Settings fields", ImVec2(0, -(saveFailed ? 90 : 60) * scale))) {
-      if (ImGui::Button("Edit controls", ImVec2(-FLT_MIN, 52 * scale))) {
+      if (ImGui::Button(text("Edit controls", "Modifier les boutons"), ImVec2(-FLT_MIN, 52 * scale))) {
         menuOpen = false;
         editing = true;
         release();
       }
-      percentage("Opacity", opacity, .1f, 1.f);
-      percentage("Deadzone", deadzone, 0.f, .5f);
-      if (ImGui::Button("Reset controls", ImVec2(-FLT_MIN, 44 * scale))) {
+      percentage(text("Opacity", "Opacité"), opacity, .1f, 1.f);
+      percentage(text("Left stick sensitivity", "Sensibilité du joystick gauche"), sensitivity, .5f, 2.f);
+      percentage(text("Deadzone", "Zone morte des joysticks"), deadzone, 0.f, .5f);
+      const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2.f;
+      if (ImGui::Button(text("Reset controls", "Réinitialiser"), ImVec2(half, 44 * scale))) {
         controls = fh::touch::defaults;
         menuControl = fh::touch::defaultMenu;
         opacity = .45f;
         deadzone = .15f;
+        sensitivity = 1.f;
       }
-      if (ImGui::Button("Launcher", ImVec2(-FLT_MIN, 44 * scale))) quitPrompt = true;
+      ImGui::SameLine();
+      if (ImGui::Button(text("Launcher", "Launcher"), ImVec2(half, 44 * scale))) quitPrompt = true;
     }
     ImGui::EndChild();
     footer(scale);
@@ -438,16 +531,16 @@ extern "C" void fhTouchDraw(void) {
   ImGui::SetNextWindowSize(ImVec2(std::min(360 * scale, size.x * .94f), 0));
   if (ImGui::BeginPopupModal("Return to launcher?", nullptr, panelFlags | ImGuiWindowFlags_AlwaysAutoResize)) {
     if (!quitPrompt) ImGui::CloseCurrentPopup();
-    ImGui::TextUnformatted("Return to launcher?");
+    ImGui::TextUnformatted(text("Return to launcher?", "Revenir au launcher ?"));
     float width = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
-    if (ImGui::Button("Exit game", ImVec2(width, 48 * scale))) {
+    if (ImGui::Button(text("Exit game", "Quitter le jeu"), ImVec2(width, 48 * scale))) {
       quitPrompt = false;
       cancel();
       fhRequestQuit();
       ImGui::CloseCurrentPopup();
     }
     ImGui::SameLine();
-    if (ImGui::Button("Back", ImVec2(width, 48 * scale))) {
+    if (ImGui::Button(text("Back", "Retour"), ImVec2(width, 48 * scale))) {
       quitPrompt = false;
       ImGui::CloseCurrentPopup();
     }

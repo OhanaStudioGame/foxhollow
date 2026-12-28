@@ -1,3 +1,4 @@
+#include "foxhollow_config.h"
 #include "main/map_block.h"
 #include "main/texture.h"
 #include "track/intersect_depth_state.h"
@@ -884,7 +885,7 @@ void renderShadows(int unused0, int unused1, int unused2)
         Camera_SetCurrentViewIndex(0);
         Camera_SetFovY(savedFovY);
         if (isWidescreen() != 0)
-            Camera_SetAspectRatio(2.25f);
+            Camera_SetAspectRatio(fhConfigWideAspect() * (2.25f / 1.7777778f));
         else
             Camera_SetAspectRatio(1.66f);
         Camera_UpdateProjection(NULL, 0);
@@ -893,7 +894,7 @@ void renderShadows(int unused0, int unused1, int unused2)
     {
         Camera_SetCurrentViewIndex(0);
         Camera_SetFovY(savedFovY);
-        Camera_SetAspectRatio(1.7777778f);
+        Camera_SetAspectRatio(fhConfigWideAspect());
         Camera_UpdateProjection(NULL, 0);
     }
     else

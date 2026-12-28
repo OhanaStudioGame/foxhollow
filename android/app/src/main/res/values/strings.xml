@@ -62,7 +62,7 @@
   <string name="profile_quality">Quality</string>
   <string name="profile_hint">Sets the render scale for you</string>
   <string name="resolution_hint">Higher is sharper but heavier</string>
-  <string name="aspect_hint">Original or widescreen</string>
+  <string name="aspect_hint">Full screen fills phones, with a stretched interface</string>
   <string name="fps_hint">Shown while playing</string>
   <string name="volume_hint">Overall game volume</string>
   <string name="game_language">Game language</string>
@@ -110,4 +110,5 @@
   <string name="camera_invert_x_hint">If the camera turns the wrong way</string>
   <string name="camera_invert_y">Invert up and down</string>
   <string name="camera_invert_y_hint">Plane-style controls</string>
+  <string name="aspect_full">Full screen</string>
 </resources>

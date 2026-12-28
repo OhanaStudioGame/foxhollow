@@ -117,7 +117,7 @@ int setWidescreen(u8 v)
     if (v != 0)
     {
         renderFlags |= RENDERFLAG_WIDESCREEN;
-        Camera_SetAspectRatio(widescreenAspect);
+        Camera_SetAspectRatio(fhConfigWideAspect());
     }
     else
     {

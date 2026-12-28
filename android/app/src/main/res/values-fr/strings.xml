@@ -62,7 +62,7 @@
   <string name="profile_quality">Qualité</string>
   <string name="profile_hint">Règle l’échelle de rendu pour toi</string>
   <string name="resolution_hint">Plus haut : plus net, mais plus gourmand</string>
-  <string name="aspect_hint">Original ou écran large</string>
+  <string name="aspect_hint">Plein écran : sans bandes noires, interface un peu étirée</string>
   <string name="fps_hint">Affiché pendant le jeu</string>
   <string name="volume_hint">Volume général du jeu</string>
   <string name="game_language">Langue du jeu</string>
@@ -110,4 +110,5 @@
   <string name="camera_invert_x_hint">Si la caméra tourne dans le mauvais sens</string>
   <string name="camera_invert_y">Inverser haut et bas</string>
   <string name="camera_invert_y_hint">Comme dans un avion</string>
+  <string name="aspect_full">Plein écran</string>
 </resources>

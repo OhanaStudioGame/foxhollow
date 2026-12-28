@@ -1,3 +1,4 @@
+#include "foxhollow_config.h"
 #include "game/objects/object.h"
 #include "main/dll/player.h"
 #include "main/frame_timing.h"
@@ -105,7 +106,7 @@ static void updateVisibleGeometry(void) {
     tt = fcos16HighPrecision(fov);
     ratio = fsin16HighPrecision(fov) / tt;
     ratio2 = ratio * ratio;
-    ff = 1.333333f;
+    ff = isWidescreen() != 0 ? fhConfigWideAspect() : 1.333333f;
     tt = ff * ratio2;
     tt = atanf(sqrtf(ff * tt + ratio2));
     ff = mathSinfHighPrecision(tt);

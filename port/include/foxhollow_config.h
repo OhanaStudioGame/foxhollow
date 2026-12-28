@@ -11,13 +11,15 @@ extern "C" {
 typedef enum {
   FH_SCREEN_STYLE_AUTO = 0,
   FH_SCREEN_STYLE_NARROW,
-  FH_SCREEN_STYLE_WIDE
+  FH_SCREEN_STYLE_WIDE,
+  FH_SCREEN_STYLE_FULL
 } FhScreenStyle;
 
 FhScreenStyle fhConfigScreenStyle(void);
 int fhConfigScreenStyleIsForced(void);
 int fhConfigScreenStyleIsWide(void);
 f32 fhConfigDisplayAspect(void);
+f32 fhConfigWideAspect(void);
 int fhConfigFullscreen(void);
 int fhConfigVsync(void);
 int fhConfigFrameLimit(void);

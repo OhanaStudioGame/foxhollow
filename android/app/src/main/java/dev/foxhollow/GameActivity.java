@@ -67,6 +67,12 @@ public final class GameActivity extends BorealisActivity {
         SDLActivity.nativeSetenv("FOXHOLLOW_RENDERER", "opengles");
         SDLActivity.nativeSetenv("FOXHOLLOW_RENDER_SCALE", allowed(intent.getStringExtra("scale"), Settings.SCALES, "1"));
         SDLActivity.nativeSetenv("FOXHOLLOW_SCREEN_STYLE", allowed(intent.getStringExtra("aspect"), Settings.ASPECTS, "narrow"));
+        android.util.DisplayMetrics display = new android.util.DisplayMetrics();
+        getWindowManager().getDefaultDisplay().getRealMetrics(display);
+        float longSide = Math.max(display.widthPixels, display.heightPixels);
+        float shortSide = Math.max(1, Math.min(display.widthPixels, display.heightPixels));
+        SDLActivity.nativeSetenv("FOXHOLLOW_DISPLAY_ASPECT", Float.toString(longSide / shortSide));
+        SDLActivity.nativeSetenv("FOXHOLLOW_UI_LANGUAGE", LauncherActivity.languageCode(this));
         SDLActivity.nativeSetenv("FOXHOLLOW_FRAME_LIMIT", "60");
         SDLActivity.nativeSetenv("FOXHOLLOW_ETC2", intent.getBooleanExtra("etc2", true) ? "1" : "0");
         SDLActivity.nativeSetenv("FOXHOLLOW_VSYNC", intent.getBooleanExtra("vsync", true) ? "1" : "0");

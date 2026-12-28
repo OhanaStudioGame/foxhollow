@@ -10,6 +10,7 @@
 
 static int sLoaded;
 static FhScreenStyle sScreenStyle;
+static f32 sFullAspect = FH_ASPECT_WIDE;
 static int sFullscreen;
 static int sVsync = 1;
 static int sFrameLimit = FH_DEFAULT_FRAME_LIMIT;
@@ -110,6 +111,13 @@ static void load(void) {
       sScreenStyle = FH_SCREEN_STYLE_WIDE;
     } else if (strcmp(style, "narrow") == 0) {
       sScreenStyle = FH_SCREEN_STYLE_NARROW;
+    } else if (strcmp(style, "full") == 0) {
+      const char* aspect = getenv("FOXHOLLOW_DISPLAY_ASPECT");
+      f32 value = aspect != NULL ? strtof(aspect, NULL) : 0.0f;
+      sScreenStyle = FH_SCREEN_STYLE_FULL;
+      if (isfinite(value) && value > FH_ASPECT_WIDE) {
+        sFullAspect = value < 2.5f ? value : 2.5f;
+      }
     }
   }
 
@@ -168,12 +176,20 @@ FhScreenStyle fhConfigScreenStyle(void) {
 
 int fhConfigScreenStyleIsForced(void) { return fhConfigScreenStyle() != FH_SCREEN_STYLE_AUTO; }
 
-int fhConfigScreenStyleIsWide(void) { return fhConfigScreenStyle() == FH_SCREEN_STYLE_WIDE; }
+int fhConfigScreenStyleIsWide(void) {
+  const FhScreenStyle style = fhConfigScreenStyle();
+  return style == FH_SCREEN_STYLE_WIDE || style == FH_SCREEN_STYLE_FULL;
+}
+
+f32 fhConfigWideAspect(void) {
+  return fhConfigScreenStyle() == FH_SCREEN_STYLE_FULL ? sFullAspect : FH_ASPECT_WIDE;
+}
 
 f32 fhConfigDisplayAspect(void) {
   switch (fhConfigScreenStyle()) {
   case FH_SCREEN_STYLE_WIDE:
-    return FH_ASPECT_WIDE;
+  case FH_SCREEN_STYLE_FULL:
+    return fhConfigWideAspect();
   case FH_SCREEN_STYLE_NARROW:
     return FH_ASPECT_NARROW;
   default:

@@ -61,6 +61,8 @@ public final class LauncherActivity extends Activity {
         super.attachBaseContext(base.createConfigurationContext(config));
     }
 
+    static String languageCode(android.content.Context context) { return LANGUAGES[languageIndex(context)]; }
+
     private static int languageIndex(android.content.Context context) {
         try {
             int value = context.getSharedPreferences("launcher", MODE_PRIVATE).getInt("language", 2);
@@ -247,7 +249,7 @@ public final class LauncherActivity extends Activity {
         });
         row(getString(R.string.resolution), getString(R.string.resolution_hint), scale);
         LinearLayout aspect = controls();
-        segments(aspect, new String[] {"4:3", "16:9"}, settings.index("aspect", Settings.ASPECTS.length, 0),
+        segments(aspect, new String[] {"4:3", "16:9", getString(R.string.aspect_full)}, settings.index("aspect", Settings.ASPECTS.length, 0),
             value -> settings.put("aspect", value));
         row(getString(R.string.aspect), getString(R.string.aspect_hint), aspect);
         toggle(R.id.fps, R.string.fps, R.string.fps_hint, "fps", false);

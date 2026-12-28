@@ -39,6 +39,9 @@ int main() {
   auto diagonal = stick(1, 1, .15f);
   assert(diagonal[0] == 71 && diagonal[1] == -71);
   assert((stick(std::numeric_limits<float>::infinity(), 0, .15f) == std::array<int8_t, 2>{0, 0}));
+  assert((stick(.5f, 0, 0, 2.f) == std::array<int8_t, 2>{100, 0}));
+  assert((stick(1, 0, 0, .5f) == std::array<int8_t, 2>{50, 0}));
+  assert((stick(3, 0, 0, .5f) == std::array<int8_t, 2>{100, 0}));
   for (int x = -200; x <= 200; ++x)
     for (int y = -200; y <= 200; ++y) {
       auto a = stick(x / 100.f, y / 100.f, .15f);

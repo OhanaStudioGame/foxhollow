@@ -23,7 +23,7 @@ inline constexpr Control defaultMenu{"Menu", .55f, .93f, .05f, 0};
 inline std::array<float, 2> menuSize(const Control& control, float width, float height) {
   const float unit = std::min(width, height);
   const float scale = std::clamp(unit / 480.f, .75f, 3.f);
-  return {std::max(104.f * scale, 4.f * control.radius * unit),
+  return {std::max(60.f * scale, 2.6f * control.radius * unit),
           std::max(44.f * scale, 2.f * control.radius * unit)};
 }
 inline void constrainMenu(Control& control, float width, float height) {
@@ -57,12 +57,13 @@ inline void constrain(Control& control, float aspect) {
   control.x = std::clamp(control.x, rx, 1.f - rx);
   control.y = std::clamp(control.y, ry, 1.f - ry);
 }
-inline std::array<int8_t, 2> stick(float x, float y, float deadzone) {
+inline std::array<int8_t, 2> stick(float x, float y, float deadzone, float gain = 1.f) {
   if (!std::isfinite(x) || !std::isfinite(y)) return {0, 0};
   const float length = std::hypot(x, y);
   deadzone = std::clamp(deadzone, 0.f, .9f);
+  gain = std::isfinite(gain) ? std::clamp(gain, .25f, 4.f) : 1.f;
   if (length <= deadzone) return {0, 0};
-  const float scale = (std::min(length, 1.f) - deadzone) / ((1.f - deadzone) * length);
+  const float scale = std::min(gain * (length - deadzone) / (1.f - deadzone), 1.f) / length;
   return {static_cast<int8_t>(std::lround(x * scale * 100)),
           static_cast<int8_t>(std::lround(-y * scale * 100))};
 }

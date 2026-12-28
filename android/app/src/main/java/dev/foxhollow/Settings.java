@@ -6,7 +6,7 @@ import android.content.SharedPreferences;
 
 final class Settings {
     static final String[] SCALES = {"0.75", "1", "1.5", "2"};
-    static final String[] ASPECTS = {"narrow", "wide"};
+    static final String[] ASPECTS = {"narrow", "wide", "full"};
     static final String[] GAME_LANGUAGES = {"fr", "en", "de", "it", "es"};
     static final String[] CAMERA_SPEEDS = {"0.5", "0.75", "1", "1.5", "2"};
     private final SharedPreferences preferences;
