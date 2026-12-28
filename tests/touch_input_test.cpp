@@ -81,7 +81,7 @@ int main() {
   assert(result.button == 0 && !fhFreeCameraUpdate(offset, 150, 1, 0, moved));
   fingers[0].x = .65f; fhTouchUpdate();
   assert(result.button == 0 && result.substickX == 0 && fhFreeCameraUpdate(offset, 150, 1, 0, moved));
-  assert(moved[0] > 0);
+  assert(moved[0] < 0);
   fingers.push_back({10, .70f, .73f, 1}); fhTouchUpdate();
   assert(!fhFreeCameraFilterStick(80, 0, 0, 0));
   fingers.clear(); fhTouchUpdate();

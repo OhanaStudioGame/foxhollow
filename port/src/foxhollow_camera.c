@@ -43,7 +43,7 @@ static void load(void) {
   }
   sLoaded = 1;
   sEnabled = flag("FOXHOLLOW_FREE_CAMERA");
-  sSignX = flag("FOXHOLLOW_CAMERA_INVERT_X") ? -1.0f : 1.0f;
+  sSignX = flag("FOXHOLLOW_CAMERA_INVERT_X") ? 1.0f : -1.0f;
   sSignY = flag("FOXHOLLOW_CAMERA_INVERT_Y") ? -1.0f : 1.0f;
   sensitivity = getenv("FOXHOLLOW_CAMERA_SENSITIVITY");
   if (sensitivity != NULL) {

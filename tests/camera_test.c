@@ -24,7 +24,7 @@ int main(void) {
 
   assert(fhFreeCameraFilterStick(80, 0, 0, 0));
   assert(fhFreeCameraUpdate(offset, 150.0f, 1.0f, 0, result));
-  assert(result[0] > 0.0f && fabsf(length(result) - length(offset)) < 0.01f);
+  assert(result[0] < 0.0f && fabsf(length(result) - length(offset)) < 0.01f);
   for (i = 0; i < 2000; ++i) {
     fhFreeCameraFilterStick(80, 80, 0, 0);
     assert(fhFreeCameraUpdate(offset, 150.0f, 1.0f, 0, result));
