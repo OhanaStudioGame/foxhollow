@@ -78,6 +78,7 @@ public final class LauncherActivity extends Activity {
         super.onCreate(state);
         if (android.os.Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         settings = new Settings(this);
+        settings.importGame(new File(getFilesDir(), "game-settings.txt"));
         if (state != null) tab = Math.max(HOME, Math.min(TAB_IDS.length - 1, state.getInt("tab")));
         worker.execute(() -> {
             File[] files = getFilesDir().listFiles();
@@ -955,7 +956,9 @@ public final class LauncherActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (settings != null) updateStatus();
+        if (settings == null) return;
+        if (settings.importGame(new File(getFilesDir(), "game-settings.txt"))) showTab(tab);
+        updateStatus();
     }
 
     @Override

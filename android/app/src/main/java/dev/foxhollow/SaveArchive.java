@@ -17,7 +17,7 @@ final class SaveArchive {
     static final String CARD = "memorycard.raw";
     static final String AUTOSAVE = "autosave.bin";
     static final String BACKUP = "save-backup";
-    private static final String[] NAMES = {CARD, AUTOSAVE};
+    private static final String[] NAMES = {CARD, AUTOSAVE, "quicksave-0.bin", "quicksave-1.bin", "quicksave-2.bin"};
     private static final long LIMIT = 64L * 1024 * 1024;
 
     private SaveArchive() {}
@@ -46,7 +46,7 @@ final class SaveArchive {
                 ZipEntry entry;
                 while ((entry = zip.getNextEntry()) != null) {
                     String name = entry.getName();
-                    if (!CARD.equals(name) && !AUTOSAVE.equals(name)) continue;
+                    if (!java.util.Arrays.asList(NAMES).contains(name)) continue;
                     if (!found.add(name)) throw new IOException(name);
                     extract(zip, pending(directory, name));
                 }

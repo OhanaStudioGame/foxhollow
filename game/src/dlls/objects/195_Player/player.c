@@ -2,6 +2,8 @@
 
 #include "foxhollow_cheats.h"
 #include "foxhollow_zones.h"
+#include "foxhollow_gyro.h"
+#include "foxhollow_quicksave.h"
 #include "main/dll/player.h"
 #include "dlls/object_descriptor.h"
 
@@ -4349,10 +4351,15 @@ int playerStateAimStaff(GameObject* obj, PlayerState* state, f32 fv) {
         f32 t;
         f32 c;
         f32 a;
-        t = state->baddie.moveInputZ / 56.0f;
+        f32 gyroX = state->baddie.moveInputX / 56.0f;
+        f32 gyroZ = state->baddie.moveInputZ / 56.0f;
+        gyroX = (gyroX < -1.0f) ? -1.0f : ((gyroX > 1.0f) ? 1.0f : gyroX);
+        gyroZ = (gyroZ < -1.0f) ? -1.0f : ((gyroZ > 1.0f) ? 1.0f : gyroZ);
+        fhGyroAim(timeDelta / fhFunSpeed(), &gyroX, &gyroZ);
+        t = gyroZ;
         c = (t < -1.0f) ? -1.0f : ((t > 1.0f) ? 1.0f : t);
         inner->aimInputZ = inner->aimInputZ + interpolate(c - inner->aimInputZ, 0.1f, timeDelta);
-        t = state->baddie.moveInputX / 56.0f;
+        t = gyroX;
         c = (t < -1.0f) ? -1.0f : ((t > 1.0f) ? 1.0f : t);
         inner->aimInputX = inner->aimInputX + interpolate(c - inner->aimInputX, 0.1f, timeDelta);
         t = inner->aimInputX;
@@ -4612,6 +4619,7 @@ int playerStateStartAimStaff(GameObject* obj, PlayerState* state, f32 fv) {
         lbl_803DE464 = z;
         inner->aimInputZ = z;
         inner->aimInputX = z;
+        fhGyroResetAim();
         break;
     }
     }
@@ -15564,7 +15572,7 @@ static void playerFillEverything(GameObject* obj) {
 
 static int playerIsFree(GameObject* obj) {
     PlayerState* inner = obj->extra;
-    return inner->characterId != 0 && playerIsInNormalControl(obj) && inner->heldObj == NULL &&
+    return playerIsInNormalControl(obj) && inner->heldObj == NULL &&
            inner->focusObject == NULL && obj->anim.parent == NULL && inner->curAnimId != 0x44 && getCurSeqNo() == 0 &&
            (obj->objectFlags & OBJECT_OBJFLAG_PARENT_SLACK) == 0 && !inner->flags3F0.b02 && !inner->flags3F0.b80 &&
            !inner->flags3F0.b40 && !warpIsPending();
@@ -15592,6 +15600,26 @@ static void playerSuperJump(GameObject* obj) {
     gPlayerSuperJump = 1;
 }
 
+static int playerUpdateQuickSave(GameObject* obj) {
+    PlayerState* inner = obj->extra;
+    int action;
+    int notice = FH_NOTICE_REFUSED;
+    fhQuickTrack(gSaveGameCurrentSlot);
+    action = fhQuickTake();
+    if (action == FH_QUICK_NONE) {
+        return 0;
+    }
+    if (action == FH_QUICK_SAVE) {
+        if (playerIsFree(obj) && inner->flags3F1.b01 && !inner->flags3F0.b20) {
+            notice = saveGame_quickSave(&obj->anim.localPosX, obj->anim.rotX, getCurMapLayer());
+        }
+    } else if (getCurSeqNo() == 0 && !warpIsPending()) {
+        notice = saveGame_quickLoad();
+    }
+    fhQuickNotice(notice);
+    return notice == FH_NOTICE_LOADED;
+}
+
 static void playerUpdateZones(GameObject* obj) {
     PlayerState* inner = obj->extra;
     const int requested = fhZonesTake();
@@ -15605,6 +15633,9 @@ static void playerUpdateZones(GameObject* obj) {
     }
     fhZonesTrack(gSaveGameCurrentSlot, unlocked);
     if (!playerIsFree(obj)) {
+        return;
+    }
+    if (inner->characterId == 0) {
         return;
     }
     if (requested >= 0) {
@@ -15662,6 +15693,9 @@ void playerUpdate(GameObject* obj) {
         }
         if (request & FH_CHEAT_LEAP) {
             playerSuperJump(obj);
+        }
+        if (playerUpdateQuickSave(obj)) {
+            return;
         }
         playerUpdateZones(obj);
         status->health = fhCheatsRefill(FH_CHEAT_HEALTH, status->health, status->maxHealth);

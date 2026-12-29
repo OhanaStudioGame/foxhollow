@@ -1,3 +1,5 @@
+#include "foxhollow_cheats.h"
+#include "foxhollow_gyro.h"
 /*
  * DLL 68 / 0x44 - viewfinder camera mode.
  */
@@ -140,6 +142,8 @@ void firstPersonExit(CameraObject* camera) {
     }
     curvesMove(&gCameraModeViewfinderState->transitionCurve);
 }
+static f32 gViewfinderGyroPitch;
+
 void firstPersonDoControls(CameraObject* camera) {
     s16 pitchDelta;
     s8 stickX;
@@ -165,6 +169,24 @@ void firstPersonDoControls(CameraObject* camera) {
     }
     spinI = (int)(15360.0f * ((f32)stickY / 120.0f));
     camera->anim.rotX = gCameraModeViewfinderState->yawSpeed * timeDelta + (f32)camera->anim.rotX;
+    {
+        f32 right;
+        f32 up;
+        if (fhGyroRead(timeDelta / fhFunSpeed(), &right, &up)) {
+            const f32 scale = (32768.0f / 3.1415927f) * camera->fov / 60.0f;
+            const f32 before = gViewfinderGyroPitch;
+            gViewfinderGyroPitch -= up * scale;
+            gViewfinderGyroPitch = (gViewfinderGyroPitch < -15360.0f)
+                                       ? -15360.0f
+                                       : ((gViewfinderGyroPitch > 15360.0f) ? 15360.0f : gViewfinderGyroPitch);
+            camera->anim.rotX = (s16)((s32)camera->anim.rotX + (s32)(right * scale));
+            camera->anim.rotY = (s16)((s32)camera->anim.rotY + (s32)(gViewfinderGyroPitch - before));
+        } else {
+            gViewfinderGyroPitch = 0.0f;
+        }
+        spinI += (s32)gViewfinderGyroPitch;
+        spinI = (spinI < -15360) ? -15360 : ((spinI > 15360) ? 15360 : spinI);
+    }
     spinI = spinI - (camera->anim.rotY & 0xffffU);
     pitchDelta = spinI;
     if (pitchDelta > 0x8000) {
@@ -226,6 +248,7 @@ int firstPersonEnter(CameraObject* camera, GameObject* focus) {
     camera->anim.worldPosY = gCameraModeViewfinderState->cameraPositionY;
     camera->anim.worldPosZ = gCameraModeViewfinderState->cameraPositionZ;
     camera->anim.rotY = 0;
+    gViewfinderGyroPitch = 0.0f;
     transitionStarted = 0;
     if (camera->blendProgress <= 0.0f) {
         transitionStarted = 1;

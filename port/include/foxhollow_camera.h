@@ -6,6 +6,7 @@ extern "C" {
 #endif
 
 int fhFreeCameraEnabled(void);
+void fhFreeCameraConfigure(int enabled, float sensitivity, int invertX, int invertY);
 int fhFreeCameraFilterStick(int stickX, int stickY, int targeting, int menuOpen);
 void fhFreeCameraDrag(float x, float y);
 void fhFreeCameraTouchStick(int held);

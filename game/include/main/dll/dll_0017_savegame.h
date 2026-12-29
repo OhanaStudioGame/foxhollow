@@ -26,6 +26,8 @@ typedef struct SaveGameCharacterPosition {
     u8 padF;
 } SaveGameCharacterPosition;
 
+int saveGame_quickSave(const f32* pos, s16 angle, int mapLayer);
+int saveGame_quickLoad(void);
 extern u8 gSaveGameData[];
 extern u8* gSaveGameWorkBuffer;
 /* SaveData describes this persisted byte buffer: the settings block followed by

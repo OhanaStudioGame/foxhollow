@@ -144,6 +144,7 @@ file(GLOB FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/*.c)
 if (ANDROID)
     list(APPEND FOXHOLLOW_SHIM_SOURCES
         ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_touch.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_haptics.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_android.cpp)
 endif ()
 list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/crash_handler.cpp)

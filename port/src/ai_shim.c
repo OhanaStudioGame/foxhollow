@@ -63,6 +63,15 @@ static void aiUpdateMuteToggle(void) {
 }
 #endif
 
+void fhAudioApplyGain(void) {
+  if (sOutputStream != NULL) {
+    SDL_SetAudioStreamGain(sOutputStream, fhConfigAudioGain());
+  }
+  if (sStreamOutput != NULL) {
+    SDL_SetAudioStreamGain(sStreamOutput, fhConfigAudioGain());
+  }
+}
+
 static void aiOpenOutput(void) {
   SDL_AudioSpec spec;
 

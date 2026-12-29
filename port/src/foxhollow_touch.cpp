@@ -3,6 +3,10 @@
 #include "foxhollow_camera.h"
 #include "foxhollow_cheats.h"
 #include "foxhollow_zones.h"
+#include "foxhollow_gyro.h"
+#include "foxhollow_haptics.h"
+#include "foxhollow_quicksave.h"
+#include "foxhollow_settings.h"
 #include "foxhollow_cutscene.h"
 #include "foxhollow_quit.h"
 #include <aurora/imgui.h>
@@ -38,15 +42,18 @@ const fh::touch::Control& defaultControl(int index) {
 }
 bool editing = false;
 bool menuOpen = false;
-enum class Page { Main, Cheats, Fun, Zones };
+enum class Page { Main, Cheats, Fun, Zones, Controls, Picture, Motion };
 Page page = Page::Main;
 int confirmZone = -1;
+bool confirmLoad = false;
+bool gyro = true, gyroInvert = false;
+float gyroSpeed = 1.f;
+void applyGyro() { fhGyroConfigure(gyro, gyroSpeed, gyroInvert); }
 int confirmAction = 0;
 bool quitPrompt = false;
 int selected = 0;
 std::array<float, 4> hudBounds{};
 bool enabled = true;
-bool showFps = false;
 bool releaseGuard = false;
 bool saveFailed = false;
 float opacity = .45f, deadzone = .15f, sensitivity = 1.f;
@@ -64,6 +71,10 @@ std::array<ImVec2, 2> thumbTargets{};
 std::array<fh::touch::Thumb, 2> thumbs{};
 auto previousControls = controls;
 float previousOpacity = opacity, previousDeadzone = deadzone, previousSensitivity = sensitivity;
+int previousRumble = 0, previousTaps = 0;
+bool previousGyro = true, previousGyroInvert = false;
+float previousGyroSpeed = 1.f;
+std::array<int, FH_SET_COUNT> previousSettings{};
 int previousCheats = 0, previousFun = 0, previousClock = 0;
 void snapshot() {
   previousControls = controls;
@@ -75,6 +86,12 @@ void snapshot() {
   previousFun = fhFunGet();
   previousClock = fhFunGetClock();
   previousQuick = quick;
+  previousRumble = fhHapticsRumble();
+  previousTaps = fhHapticsButtons();
+  previousGyro = gyro;
+  previousGyroInvert = gyroInvert;
+  previousGyroSpeed = gyroSpeed;
+  for (int i = 0; i < FH_SET_COUNT; ++i) previousSettings[static_cast<size_t>(i)] = fhSettingsGet(i);
 }
 
 bool save() {
@@ -86,6 +103,11 @@ bool save() {
   data["cheats"] = fhCheatsGet();
   data["fun"] = fhFunGet();
   data["clock"] = fhFunGetClock();
+  data["rumble"] = fhHapticsRumble();
+  data["taps"] = fhHapticsButtons();
+  data["gyro"] = gyro ? 1 : 0;
+  data["gyroInvert"] = gyroInvert ? 1 : 0;
+  data["gyroSpeed"] = gyroSpeed;
   data["quick"] = nlohmann::json::array();
   for (auto& c : quick) data["quick"].push_back({c.x, c.y, c.radius});
   data["controls"] = nlohmann::json::array();
@@ -104,8 +126,9 @@ extern "C" void fhTouchInit(const char* userPath) {
   editing = editor && std::string(editor) == "1";
   const char* language = std::getenv("FOXHOLLOW_UI_LANGUAGE");
   french = language && std::string(language) == "fr";
-  const char* fps = std::getenv("FOXHOLLOW_SHOW_FPS");
-  showFps = fps && std::string(fps) == "1";
+  fhSettingsInit(userPath);
+  fhQuickInit(userPath);
+  applyGyro();
   snapshot();
   fhZonesInit(userPath);
   if (!userPath) return;
@@ -150,6 +173,17 @@ extern "C" void fhTouchInit(const char* userPath) {
     }
     const int loadedFun = data.value("fun", 0);
     const int loadedClock = data.value("clock", 0);
+    const int loadedRumble = data.value("rumble", static_cast<int>(FH_RUMBLE_NORMAL));
+    const int loadedTaps = data.value("taps", 1);
+    const bool loadedGyro = data.value("gyro", 1) != 0;
+    const bool loadedGyroInvert = data.value("gyroInvert", 0) != 0;
+    const float loadedGyroSpeed = data.value("gyroSpeed", 1.f);
+    if (!std::isfinite(loadedGyroSpeed)) return;
+    fhHapticsConfigure(loadedRumble, loadedTaps);
+    gyro = loadedGyro;
+    gyroInvert = loadedGyroInvert;
+    gyroSpeed = std::clamp(loadedGyroSpeed, .5f, 3.f);
+    applyGyro();
     quick = loadedQuick;
     menuControl = loadedMenu;
     controls = loaded;
@@ -168,6 +202,7 @@ extern "C" void fhTouchUpdate(void) {
   thumbTargets = {};
   pressed = {};
   quickPressed = {};
+  fhHapticsApply();
   auto* window = SDL_GetKeyboardFocus();
   if (!window || editing || menuOpen || quitPrompt || !enabled) {
     contactCount = 0;
@@ -223,6 +258,7 @@ extern "C" void fhTouchUpdate(void) {
           float distance = std::hypot((finger.x - c.x) * w, (finger.y - c.y) * h) / (c.radius * unit);
           if (distance < nearest) { nearest = distance; selected = quickContact - static_cast<int>(i); }
         }
+        if (!releaseGuard && (selected >= 2 || selected <= quickContact)) fhHapticsTap();
         if (selected <= quickContact && !releaseGuard) {
           if (selected == quickContact) fhCheatsRequest(FH_CHEAT_LEAP);
           else fhFunCycleSpeed();
@@ -280,6 +316,12 @@ void cancel() {
   fhFunSet(previousFun);
   fhFunSetClock(previousClock);
   quick = previousQuick;
+  fhHapticsConfigure(previousRumble, previousTaps);
+  gyro = previousGyro;
+  gyroInvert = previousGyroInvert;
+  gyroSpeed = previousGyroSpeed;
+  applyGyro();
+  for (int i = 0; i < FH_SET_COUNT; ++i) fhSettingsSet(i, previousSettings[static_cast<size_t>(i)]);
   menuOpen = editing = false;
   saveFailed = false;
   release();
@@ -288,6 +330,8 @@ void openMenu() {
   snapshot();
   menuOpen = true;
   page = Page::Main;
+  confirmLoad = false;
+  fhHapticsStop();
   saveFailed = false;
   release();
 }
@@ -309,6 +353,34 @@ void toggled(bool on) {
   ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(.50f, .89f, .84f, 1.f));
   ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(.50f, .89f, .84f, 1.f));
   ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(.02f, .08f, .10f, 1.f));
+}
+void amber() {
+  ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(1.f, .71f, .28f, 1.f));
+  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1.f, .71f, .28f, 1.f));
+  ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(.10f, .07f, .02f, 1.f));
+}
+bool onOff(const char* name, bool on, float width, float scale) {
+  toggled(on);
+  const std::string value = std::string(name) + (on ? text(": on", " : oui") : text(": off", " : non"));
+  const bool clicked = ImGui::Button(value.c_str(), ImVec2(width, 44 * scale));
+  if (on) ImGui::PopStyleColor(3);
+  return clicked;
+}
+void setting(const char* name, int key, float width, float scale) {
+  if (onOff(name, fhSettingsGet(key) != 0, width, scale)) fhSettingsSet(key, !fhSettingsGet(key));
+}
+void choice(const char* name, int key, int value, float width, float scale) {
+  const bool on = fhSettingsGet(key) == value;
+  toggled(on);
+  if (ImGui::Button(name, ImVec2(width, 40 * scale))) fhSettingsSet(key, value);
+  if (on) ImGui::PopStyleColor(3);
+}
+float columns(int count) {
+  const float gap = ImGui::GetStyle().ItemSpacing.x * static_cast<float>(count - 1);
+  return (ImGui::GetContentRegionAvail().x - gap) / static_cast<float>(count);
+}
+void back(float scale) {
+  if (ImGui::Button(text("Back", "Retour"), ImVec2(-FLT_MIN, 40 * scale))) page = Page::Main;
 }
 void fun(const char* name, int flag, float width, float scale) {
   const bool on = (fhFunGet() & flag) != 0;
@@ -356,11 +428,20 @@ void percentage(const char* label, float& value, float low, float high) {
     value = percent / 100.f;
   ImGui::PopID();
 }
+void saveAndClose() {
+  if (!path.empty()) {
+    save();
+    fhSettingsSave();
+  }
+  menuOpen = editing = false;
+  saveFailed = false;
+  release();
+}
 void footer(float scale) {
   if (saveFailed) ImGui::TextColored(ImVec4(1, .3f, .3f, 1), "touch.json: I/O error");
   float width = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2.f;
   if (ImGui::Button(text("Save controls", "Enregistrer"), ImVec2(width, 44 * scale))) {
-    saveFailed = path.empty() || !save();
+    saveFailed = path.empty() || !save() || !fhSettingsSave();
     if (!saveFailed) menuOpen = editing = false;
     release();
   }
@@ -479,6 +560,36 @@ constexpr ImGuiWindowFlags panelFlags = ImGuiWindowFlags_NoDecoration | ImGuiWin
                                        ImGuiWindowFlags_NoMove;
 }
 
+namespace {
+void beginPanel(const char* id, const char* title, float width, ImVec2 size, float scale) {
+  ImGui::SetNextWindowPos(ImVec2(size.x / 2, size.y / 2), ImGuiCond_Always, ImVec2(.5f, .5f));
+  ImGui::SetNextWindowSize(ImVec2(std::min(width * scale, size.x * .94f), std::min(460 * scale, size.y * .96f)));
+  ImGui::Begin(id, nullptr, panelFlags);
+  ImGui::TextUnformatted(title);
+  ImGui::BeginChild("Fields", ImVec2(0, -(saveFailed ? 90 : 60) * scale));
+}
+void endPanel(float scale) {
+  ImGui::EndChild();
+  footer(scale);
+  ImGui::End();
+}
+void drawNotice(ImDrawList* draw, ImVec2 size, float scale) {
+  const char* message = nullptr;
+  switch (fhQuickTick(ImGui::GetIO().DeltaTime)) {
+  case FH_NOTICE_SAVED: message = text("Quick save done", "Sauvegarde rapide effectuée"); break;
+  case FH_NOTICE_LOADED: message = text("Quick save loaded", "Sauvegarde rapide reprise"); break;
+  case FH_NOTICE_REFUSED: message = text("Not possible right now", "Impossible pour le moment"); break;
+  case FH_NOTICE_FAILED: message = text("Quick save error", "Erreur de sauvegarde rapide"); break;
+  default: return;
+  }
+  const float height = 17 * scale;
+  const auto extent = ImGui::GetFont()->CalcTextSizeA(height, FLT_MAX, 0.f, message);
+  const ImVec2 center(size.x / 2, size.y * .27f);
+  drawPill(draw, center, extent.x / 2 + 18 * scale, 18 * scale, false, true, .75f);
+  label(draw, message, center, height, color(238, 247, 245, 1.f));
+}
+}
+
 extern "C" int fhTouchMenuOpen(void) { return menuOpen || editing || quitPrompt; }
 
 extern "C" void fhTouchHandleEvent(const SDL_Event* event) {
@@ -535,7 +646,8 @@ extern "C" void fhTouchDraw(void) {
     drawControls(background, ImVec2(0, 0), size, false);
     drawQuick(background, ImVec2(0, 0), size, false);
   }
-  if (showFps && !fhTouchMenuOpen()) {
+  if (!fhTouchMenuOpen()) drawNotice(background, size, scale);
+  if (fhSettingsGet(FH_SET_FPS) && !fhTouchMenuOpen()) {
     ImGui::SetNextWindowPos(ImVec2(12 * scale, 12 * scale), ImGuiCond_Always);
     ImGui::SetNextWindowBgAlpha(.65f);
     ImGui::Begin("FPS", nullptr, panelFlags | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs);
@@ -719,7 +831,7 @@ extern "C" void fhTouchDraw(void) {
         if (ImGui::Button(armed ? text("Go!", "C'est parti !") : fhZonesName(zone), ImVec2(third, 44 * scale))) {
           if (armed) {
             fhZonesRequest(zone);
-            cancel();
+            saveAndClose();
           }
           confirmZone = armed ? -1 : zone;
         }
@@ -733,46 +845,127 @@ extern "C" void fhTouchDraw(void) {
     ImGui::EndChild();
     footer(scale);
     ImGui::End();
-  } else if (menuOpen) {
-    ImGui::SetNextWindowPos(ImVec2(size.x / 2, size.y / 2), ImGuiCond_Always, ImVec2(.5f, .5f));
-    ImGui::SetNextWindowSize(ImVec2(std::min(440 * scale, size.x * .94f), std::min(460 * scale, size.y * .94f)));
-    ImGui::Begin("Touch settings", nullptr, panelFlags);
-    ImGui::TextUnformatted(text("Controls", "Commandes"));
-    ImGui::SameLine();
-    ImGui::TextDisabled("OpenGL ES");
-    if (ImGui::BeginChild("Settings fields", ImVec2(0, -(saveFailed ? 90 : 60) * scale))) {
-      const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2.f;
-      if (ImGui::Button(text("Edit controls", "Modifier les boutons"), ImVec2(half, 52 * scale))) {
-        menuOpen = false;
-        editing = true;
-        if (!editableShown(selected)) selected = 0;
-        release();
-      }
-      ImGui::SameLine();
-      const float quarter = (half - ImGui::GetStyle().ItemSpacing.x) / 2.f;
-      if (ImGui::Button(text("Cheats", "Triches"), ImVec2(quarter, 52 * scale))) {
-        page = Page::Cheats;
-        confirmAction = 0;
-      }
-      ImGui::SameLine();
-      if (ImGui::Button(text("Fun", "S'amuser"), ImVec2(quarter, 52 * scale))) page = Page::Fun;
-      percentage(text("Opacity", "Opacité"), opacity, .1f, 1.f);
-      percentage(text("Left stick sensitivity", "Sensibilité du joystick gauche"), sensitivity, .5f, 2.f);
-      percentage(text("Deadzone", "Zone morte des joysticks"), deadzone, 0.f, .5f);
-      if (ImGui::Button(text("Reset controls", "Réinitialiser"), ImVec2(half, 44 * scale))) {
-        controls = fh::touch::defaults;
-        menuControl = fh::touch::defaultMenu;
-        quick = fh::touch::defaultQuick;
-        opacity = .45f;
-        deadzone = .15f;
-        sensitivity = 1.f;
-      }
-      ImGui::SameLine();
-      if (ImGui::Button(text("Launcher", "Launcher"), ImVec2(half, 44 * scale))) quitPrompt = true;
+  } else if (menuOpen && page == Page::Controls) {
+    beginPanel("Touch settings", text("Controls", "Commandes"), 440, size, scale);
+    const float half = columns(2);
+    if (ImGui::Button(text("Edit controls", "Modifier les boutons"), ImVec2(half, 48 * scale))) {
+      menuOpen = false;
+      editing = true;
+      if (!editableShown(selected)) selected = 0;
+      release();
     }
-    ImGui::EndChild();
-    footer(scale);
-    ImGui::End();
+    ImGui::SameLine();
+    if (ImGui::Button(text("Reset controls", "Réinitialiser"), ImVec2(half, 48 * scale))) {
+      controls = fh::touch::defaults;
+      menuControl = fh::touch::defaultMenu;
+      quick = fh::touch::defaultQuick;
+      opacity = .45f;
+      deadzone = .15f;
+      sensitivity = 1.f;
+    }
+    percentage(text("Opacity", "Opacité"), opacity, .1f, 1.f);
+    percentage(text("Left stick sensitivity", "Sensibilité du joystick gauche"), sensitivity, .5f, 2.f);
+    percentage(text("Deadzone", "Zone morte des joysticks"), deadzone, 0.f, .5f);
+    back(scale);
+    endPanel(scale);
+  } else if (menuOpen && page == Page::Picture) {
+    beginPanel("Picture settings", text("Camera, picture and sound", "Caméra, image et son"), 460, size, scale);
+    const float half = columns(2);
+    const float third = columns(3);
+    const float fifth = columns(5);
+    setting(text("Free camera", "Caméra libre"), FH_SET_FREE_CAMERA, half, scale);
+    ImGui::SameLine();
+    setting(text("Show FPS", "Afficher les FPS"), FH_SET_FPS, half, scale);
+    setting(text("Invert left/right", "Inverser gauche/droite"), FH_SET_INVERT_X, half, scale);
+    ImGui::SameLine();
+    setting(text("Invert up/down", "Inverser haut/bas"), FH_SET_INVERT_Y, half, scale);
+    ImGui::TextUnformatted(text("Camera speed", "Vitesse de la caméra"));
+    constexpr std::array<const char*, 5> speeds{"0.5x", "0.75x", "1x", "1.5x", "2x"};
+    for (int i = 0; i < 5; ++i) {
+      if (i) ImGui::SameLine();
+      choice(speeds[static_cast<size_t>(i)], FH_SET_CAMERA_SPEED, i, fifth, scale);
+    }
+    ImGui::TextUnformatted(text("Screen shape", "Format de l'image"));
+    choice("4:3", FH_SET_ASPECT, 0, third, scale);
+    ImGui::SameLine();
+    choice("16:9", FH_SET_ASPECT, 1, third, scale);
+    ImGui::SameLine();
+    choice(text("Full screen", "Plein écran"), FH_SET_ASPECT, 2, third, scale);
+    int volume = fhSettingsGet(FH_SET_VOLUME);
+    const float width = ImGui::GetContentRegionAvail().x;
+    ImGui::SetNextItemWidth(width - third - ImGui::GetStyle().ItemSpacing.x);
+    if (ImGui::SliderInt("##volume", &volume, 0, 100, text("Volume: %d%%", "Volume : %d%%"), ImGuiSliderFlags_NoInput))
+      fhSettingsSet(FH_SET_VOLUME, volume);
+    ImGui::SameLine();
+    if (ImGui::Button(text("Back", "Retour"), ImVec2(third, 40 * scale))) page = Page::Main;
+    endPanel(scale);
+  } else if (menuOpen && page == Page::Motion) {
+    beginPanel("Motion settings", text("Vibration and gyroscope", "Vibrations et gyroscope"), 460, size, scale);
+    const float half = columns(2);
+    const float quarter = columns(4);
+    ImGui::TextUnformatted(text("Game vibration", "Vibrations du jeu"));
+    const std::array<const char*, FH_RUMBLE_COUNT> levels{text("None", "Aucune"), text("Soft", "Douce"),
+                                                          text("Medium", "Normale"), text("Strong", "Forte")};
+    for (int i = 0; i < FH_RUMBLE_COUNT; ++i) {
+      if (i) ImGui::SameLine();
+      const bool on = fhHapticsRumble() == i;
+      toggled(on);
+      if (ImGui::Button(levels[static_cast<size_t>(i)], ImVec2(quarter, 44 * scale))) fhHapticsConfigure(i, fhHapticsButtons());
+      if (on) ImGui::PopStyleColor(3);
+    }
+    if (onOff(text("Button vibration", "Vibration des boutons"), fhHapticsButtons() != 0, -FLT_MIN, scale))
+      fhHapticsConfigure(fhHapticsRumble(), !fhHapticsButtons());
+    if (onOff(text("Gyro aiming", "Visée gyro"), gyro, half, scale)) gyro = !gyro;
+    ImGui::SameLine();
+    if (onOff(text("Invert gyro", "Gyro inversé"), gyroInvert, half, scale)) gyroInvert = !gyroInvert;
+    percentage(text("Gyro sensitivity", "Sensibilité du gyroscope"), gyroSpeed, .5f, 3.f);
+    applyGyro();
+    ImGui::PushTextWrapPos(0.f);
+    ImGui::TextDisabled("%s", text("Tilt the phone in first person (Z) or while aiming the staff.",
+                                   "Incline le téléphone en vue subjective (Z) ou en visant au bâton."));
+    ImGui::PopTextWrapPos();
+    back(scale);
+    endPanel(scale);
+  } else if (menuOpen) {
+    beginPanel("Main settings", "Menu", 460, size, scale);
+    const float half = columns(2);
+    if (ImGui::Button(text("Quick save", "Sauvegarde rapide"), ImVec2(half, 60 * scale))) {
+      fhQuickRequest(FH_QUICK_SAVE);
+      saveAndClose();
+    }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!fhQuickExists());
+    const bool armed = confirmLoad;
+    if (armed) amber();
+    if (ImGui::Button(armed ? text("Confirm load", "Confirmer") : text("Quick load", "Reprendre"), ImVec2(half, 60 * scale))) {
+      confirmLoad = !armed;
+      if (armed) {
+        fhQuickRequest(FH_QUICK_LOAD);
+        saveAndClose();
+      }
+    }
+    if (armed) ImGui::PopStyleColor(3);
+    ImGui::EndDisabled();
+    ImGui::PushTextWrapPos(0.f);
+    ImGui::TextDisabled("%s", text("Quick load returns to the exact spot. Later progress is lost.",
+                                   "Reprendre te ramène au même endroit. Ce que tu as fait depuis est perdu."));
+    ImGui::PopTextWrapPos();
+    struct Entry { const char* name; Page target; };
+    const std::array<Entry, 5> entries{{{text("Cheats", "Triches"), Page::Cheats}, {text("Fun", "S'amuser"), Page::Fun},
+                                        {text("Controls", "Commandes"), Page::Controls},
+                                        {text("Camera and picture", "Caméra, image, son"), Page::Picture},
+                                        {text("Motion", "Vibrations et gyro"), Page::Motion}}};
+    for (size_t i = 0; i < entries.size(); ++i) {
+      if (i % 2) ImGui::SameLine();
+      if (ImGui::Button(entries[i].name, ImVec2(half, 52 * scale))) {
+        page = entries[i].target;
+        confirmAction = 0;
+        confirmLoad = false;
+      }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button(text("Launcher", "Launcher"), ImVec2(half, 52 * scale))) quitPrompt = true;
+    endPanel(scale);
   }
   if (quitPrompt && !ImGui::IsPopupOpen("Return to launcher?")) ImGui::OpenPopup("Return to launcher?");
   ImGui::SetNextWindowPos(ImVec2(size.x / 2, size.y / 2), ImGuiCond_Always, ImVec2(.5f, .5f));

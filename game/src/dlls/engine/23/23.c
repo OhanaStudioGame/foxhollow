@@ -1,3 +1,4 @@
+#include "foxhollow_quicksave.h"
 #include "dlls/object_descriptor.h"
 #include "game/objects/object.h"
 #include "main/frame_timing.h"
@@ -330,6 +331,49 @@ void titleDoLoadSave(void)
     gSaveGameCurrentSlot = (s8)((((SaveGameData*)gSaveGameWorkBuffer)->newFileFlag & 0x60) >> 5);
     ((SaveGameData*)gSaveGameWorkBuffer)->newFileFlag = ((SaveGameData*)gSaveGameWorkBuffer)->newFileFlag & ~0xE0;
     (*gMapEventInterface)->gotoSavegame();
+}
+
+int saveGame_quickSave(const f32* pos, s16 angle, int mapLayer)
+{
+    u8 image[SAVEGAME_ACTIVE_SIZE];
+    SaveGameCharacterPosition* character;
+
+    if (gSaveGameData[0x22] != 0 || saveGameLoadStatus != 0)
+    {
+        return FH_NOTICE_REFUSED;
+    }
+    memcpy(image, gSaveGameData, sizeof(image));
+    character = SAVEGAME_CHARACTER_POSITION(image);
+    character->x = pos[0];
+    character->y = pos[1];
+    character->z = pos[2];
+    character->angle = (s8)(angle >> 8);
+    character->mapLayer = mapLayer;
+    return fhQuickWrite(image, sizeof(image)) ? FH_NOTICE_SAVED : FH_NOTICE_FAILED;
+}
+
+int saveGame_quickLoad(void)
+{
+    u8 image[SAVEGAME_ACTIVE_SIZE];
+
+    if (saveGameLoadStatus != 0)
+    {
+        return FH_NOTICE_REFUSED;
+    }
+    if (!fhQuickRead(image, sizeof(image)) || image[SAVEGAME_CURRENT_CHARACTER_OFFSET] > 1)
+    {
+        return FH_NOTICE_FAILED;
+    }
+    image[SAVEGAME_NEW_FILE_FLAG_OFFSET] = gSaveGameData[SAVEGAME_NEW_FILE_FLAG_OFFSET];
+    if (pRestartPoint != 0)
+    {
+        mm_free((void*)pRestartPoint);
+        pRestartPoint = 0;
+    }
+    memcpy(gSaveGameData, image, sizeof(image));
+    memcpy(gSaveGameWorkBuffer, image, sizeof(image));
+    loadMapForCurrentSaveGame();
+    return FH_NOTICE_LOADED;
 }
 
 void saveGame_save(void)

@@ -112,12 +112,14 @@ static void load(void) {
     } else if (strcmp(style, "narrow") == 0) {
       sScreenStyle = FH_SCREEN_STYLE_NARROW;
     } else if (strcmp(style, "full") == 0) {
-      const char* aspect = getenv("FOXHOLLOW_DISPLAY_ASPECT");
-      f32 value = aspect != NULL ? strtof(aspect, NULL) : 0.0f;
       sScreenStyle = FH_SCREEN_STYLE_FULL;
-      if (isfinite(value) && value > FH_ASPECT_WIDE) {
-        sFullAspect = value < 2.5f ? value : 2.5f;
-      }
+    }
+  }
+  {
+    const char* aspect = getenv("FOXHOLLOW_DISPLAY_ASPECT");
+    f32 value = aspect != NULL ? strtof(aspect, NULL) : 0.0f;
+    if (isfinite(value) && value > FH_ASPECT_WIDE) {
+      sFullAspect = value < 2.5f ? value : 2.5f;
     }
   }
 
@@ -255,4 +257,16 @@ const char* fhConfigCachePath(void) {
 f32 fhConfigAudioGain(void) {
   load();
   return sAudioGain;
+}
+
+void fhConfigSetAudioGain(f32 gain) {
+  load();
+  if (isfinite(gain) && gain >= 0.0f && gain <= 1.0f) {
+    sAudioGain = gain;
+  }
+}
+
+void fhConfigSetScreenStyle(FhScreenStyle style) {
+  load();
+  sScreenStyle = style;
 }

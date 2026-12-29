@@ -73,6 +73,12 @@ void fhMusyxStopOutput(void) {
   }
 }
 
+void fhMusyxApplyGain(void) {
+  if (sMusyxOutput != NULL) {
+    SDL_SetAudioStreamGain(sMusyxOutput, fhConfigAudioGain());
+  }
+}
+
 void fhMusyxStartOutput(void) {
   SDL_AudioSpec spec;
   fhMusyxStopOutput();

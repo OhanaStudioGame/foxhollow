@@ -32,6 +32,8 @@ const char* fhConfigMemoryCardPath(void);
 const char* fhConfigAutosavePath(void);
 const char* fhConfigUserPath(void);
 const char* fhConfigCachePath(void);
+void fhConfigSetAudioGain(f32 gain);
+void fhConfigSetScreenStyle(FhScreenStyle style);
 
 #ifdef __cplusplus
 }

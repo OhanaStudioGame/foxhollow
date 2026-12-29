@@ -72,6 +72,14 @@ int fhFreeCameraEnabled(void) {
   return sEnabled;
 }
 
+void fhFreeCameraConfigure(int enabled, float sensitivity, int invertX, int invertY) {
+  sLoaded = 1;
+  sEnabled = enabled;
+  sSensitivity = isfinite(sensitivity) ? clampf(sensitivity, 0.25f, 4.0f) : 1.0f;
+  sSignX = invertX ? 1.0f : -1.0f;
+  sSignY = invertY ? -1.0f : 1.0f;
+}
+
 int fhFreeCameraFilterStick(int stickX, int stickY, int targeting, int menuOpen) {
   load();
   sStickX = 0.0f;

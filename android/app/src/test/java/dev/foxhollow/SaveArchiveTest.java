@@ -44,12 +44,14 @@ public final class SaveArchiveTest {
         File second = folder.newFolder("second");
         put(first, SaveArchive.CARD, card(1));
         put(first, SaveArchive.AUTOSAVE, new byte[] {1, 2, 3});
+        put(first, "quicksave-0.bin", new byte[] {4, 5});
         put(second, SaveArchive.CARD, card(9));
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         SaveArchive.write(first, output);
         SaveArchive.restore(new ByteArrayInputStream(output.toByteArray()), second);
         assertArrayEquals(card(1), read(second, SaveArchive.CARD));
         assertArrayEquals(new byte[] {1, 2, 3}, read(second, SaveArchive.AUTOSAVE));
+        assertArrayEquals(new byte[] {4, 5}, read(second, "quicksave-0.bin"));
         assertArrayEquals(card(9), read(new File(second, SaveArchive.BACKUP), SaveArchive.CARD));
     }
 

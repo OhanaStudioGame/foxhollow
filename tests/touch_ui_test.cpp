@@ -1,6 +1,9 @@
 #include "foxhollow_touch.h"
 #include "foxhollow_cheats.h"
 #include "foxhollow_zones.h"
+#include "foxhollow_quicksave.h"
+#include "foxhollow_settings.h"
+#include "comfort_stubs.h"
 #include "foxhollow_cutscene.h"
 #include "foxhollow_quit.h"
 #include "../port/src/foxhollow_touch_model.hpp"
@@ -85,7 +88,7 @@ void click(const char* name) {
 }
 void edit() {
   click("Menu"); assert(fhTouchMenuOpen());
-  click("Edit controls");
+  click("Controls"); click("Edit controls");
   assert(ImGui::FindWindowByName("Control layout")->LastFrameActive == ImGui::GetFrameCount());
 }
 void dragA() {
@@ -178,12 +181,18 @@ int main(int argc, char**) {
     io.DisplaySize = size; frame(); frame(); frame();
     click("Menu");
     assert(fhTouchMenuOpen());
-    for (const char* label : {"Edit controls", "Save controls", "Cancel"}) {
+    for (const char* label : {"Quick save", "Launcher", "Save controls", "Cancel"}) {
       auto rect = items.at(label);
       assert(rect.Min.x >= 0 && rect.Min.y >= 0 && rect.Max.x <= size.x && rect.Max.y <= size.y);
       assert(rect.GetHeight() >= 40 * std::clamp(std::min(size.x, size.y) / 480.f, .75f, 3.f));
     }
-    click("Edit controls");
+    assert(items.at("Launcher").Max.y < items.at("Cancel").Min.y);
+    for (const char* name : {"Camera and picture", "Motion", "Controls"}) {
+      click(name);
+      assert(items.at("Back").Max.y < items.at("Cancel").Min.y);
+      click("Back");
+    }
+    click("Controls"); click("Edit controls");
     for (const char* label : {"Save controls", "Cancel"}) {
       auto rect = items.at(label);
       assert(rect.Min.x >= 0 && rect.Min.y >= 0 && rect.Max.x <= size.x && rect.Max.y <= size.y);
@@ -209,7 +218,7 @@ int main(int argc, char**) {
   assert(changed["sensitivity"].get<float>() == 1.f);
   assert(changed["controls"][2][0].get<float>() < fh::touch::defaults[2].x - .04f);
   assert(!std::filesystem::exists(path / "touch.json.tmp"));
-  click("Menu"); click("Reset controls"); click("Cancel");
+  click("Menu"); click("Controls"); click("Reset controls"); click("Cancel");
   assert(load(path) == changed);
   click("Menu"); click("Save controls");
   assert(load(path) == changed);
@@ -245,6 +254,28 @@ int main(int argc, char**) {
     assert(items.at("Back to fun").Max.y < items.at("Cancel").Min.y);
     click("Back to fun"); click("Settings"); click("Cancel");
   }
+  click("Menu"); click("Camera and picture"); click("Show FPS: off"); click("Full screen"); click("2x");
+  assert(fhSettingsGet(FH_SET_FPS) == 1 && fhSettingsGet(FH_SET_ASPECT) == 2 && stubWide == 1);
+  click("Cancel");
+  assert(fhSettingsGet(FH_SET_FPS) == 0 && fhSettingsGet(FH_SET_ASPECT) == 0 && stubWide == 0);
+  assert(!std::filesystem::exists(path / "game-settings.txt"));
+  click("Menu"); click("Camera and picture"); click("Invert left/right: off"); click("16:9"); click("Save controls");
+  assert(std::filesystem::exists(path / "game-settings.txt"));
+  click("Menu"); click("Motion"); click("Strong"); click("Gyro aiming: on"); click("Save controls");
+  stubRumble = 0;
+  fhTouchInit(directory); frame(); frame();
+  assert(stubRumble == 3 && stubGyro == 0);
+  assert(fhSettingsGet(FH_SET_INVERT_X) == 1 && fhSettingsGet(FH_SET_ASPECT) == 1 && fhSettingsGet(FH_SET_FPS) == 0);
+  fhQuickTrack(0);
+  click("Menu"); click("Quick load");
+  assert(!items.contains("Confirm load"));
+  click("Quick save");
+  assert(!fhTouchMenuOpen() && fhQuickTake() == FH_QUICK_SAVE);
+  assert(fhQuickWrite("abcd", 4));
+  click("Menu"); click("Quick load");
+  assert(fhQuickTake() == FH_QUICK_NONE);
+  click("Confirm load");
+  assert(!fhTouchMenuOpen() && fhQuickTake() == FH_QUICK_LOAD);
   FhZonePoint point{1, 2, 3, 0, 0, {}};
   fhZonesTrack(0, 0);
   fhZonesVisit(0, &point);
@@ -297,7 +328,7 @@ int main(int argc, char**) {
   setenv("FOXHOLLOW_TOUCH", "0", 1);
   fhTouchInit(directory);
   frame(); frame();
-  click("Menu"); click("Edit controls");
+  click("Menu"); click("Controls"); click("Edit controls");
   assert(fhTouchMenuOpen());
   click("Cancel"); assert(!fhTouchMenuOpen());
   click("Menu"); click("Launcher"); click("Back");
