@@ -1,3 +1,4 @@
+#include "foxhollow_cheats.h"
 #include "main/dll/partfx_interface.h"
 #include "dolphin/os.h"
 #include "main/audio/stream.h"
@@ -261,6 +262,10 @@ void mainSetBits(int gameBit, int value)
         return;
     }
     if (id < 0 || id >= gGameBitCount)
+    {
+        return;
+    }
+    if (fhCheatsKeepsItem(id) && value < (int)mainGetBit(id))
     {
         return;
     }

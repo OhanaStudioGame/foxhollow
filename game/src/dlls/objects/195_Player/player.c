@@ -1,5 +1,6 @@
 #define BADDIE_MOVE_STATUS_SIGNED
 
+#include "foxhollow_cheats.h"
 #include "main/dll/player.h"
 #include "dlls/object_descriptor.h"
 
@@ -494,7 +495,7 @@ static inline void Player_ApplyStatusDamage(GameObject* obj, int param) {
     in2 = obj->extra;
     pc = in2->playerStatus;
     v = pc->health;
-    v -= param;
+    v -= fhCheatsDamage(param);
     if (v < 0) {
         v = 0;
     } else if (v > pc->maxHealth) {
@@ -2414,6 +2415,7 @@ void playerAddMoney(GameObject* obj, int amount) {
         cap = 10;
     }
     int total = inner->playerStatus->money;
+    amount = fhCheatsMoney(amount);
     total += amount;
 
     // Remember the largest amount added, idk why this is here, it's never used anywhere else
@@ -2486,7 +2488,7 @@ int playerGetCurHealth(GameObject* obj) {
 
 void playerAddHealth(GameObject* obj, int amount) {
     PlayerState* inner = obj->extra;
-    inner->playerStatus->health = CLAMP_EXPR(inner->playerStatus->health + amount, 0, inner->playerStatus->maxHealth);
+    inner->playerStatus->health = CLAMP_EXPR(inner->playerStatus->health - fhCheatsDamage(-amount), 0, inner->playerStatus->maxHealth);
 
     if (inner->playerStatus->health <= 0) {
         playerDie(obj);
@@ -13172,7 +13174,7 @@ void playerProcessHitResponse(GameObject* obj, PlayerState* inner, PlayerState* 
                 int v;
                 char* hb = obj->extra;
                 s8* hp = (s8*)((PlayerState*)hb)->playerStatus;
-                v = *hp - damage;
+                v = *hp - fhCheatsDamage(damage);
                 if (v < 0) {
                     v = 0;
                 } else {
@@ -13914,7 +13916,7 @@ void playerUpdateSurfaceResponse(GameObject* obj, PlayerState* state, PlayerStat
                     PlayerState* inner = obj->extra;
                     PlayerStatus* p = inner->playerStatus;
                     iv = p->health;
-                    iv = iv - 1;
+                    iv = iv - fhCheatsDamage(1);
                     if (iv < 0) {
                         iv = 0;
                     } else if (iv > p->maxHealth) {
@@ -15494,6 +15496,12 @@ void playerUpdate(GameObject* obj) {
 
     if (getCurUiDll() == 4 || (inner->flags360 & 0x200000) != 0) {
         return;
+    }
+
+    if (inner->playerStatus->health > 0) {
+        PlayerStatus* status = inner->playerStatus;
+        status->health = fhCheatsRefill(FH_CHEAT_HEALTH, status->health, status->maxHealth);
+        status->magic = fhCheatsRefill(FH_CHEAT_MAGIC, status->magic, status->maxMagic);
     }
 
     if (inner->flags3F3.b08 != 0) {

@@ -23,6 +23,7 @@
  * each use - that spelling reproduces the retail register colouring; see the
  * CLAUDE.md matching notes.
  */
+#include "foxhollow_cheats.h"
 #include "main/dll/partfx_interface.h"
 #include "dolphin/math.h"
 #include "dolphin/mtx.h"
@@ -661,10 +662,10 @@ void arwarwing_handlePathDamage(GameObject* obj, ArwingState* state) {
             spawnExplosion((GameObject*)obj, 100.0f, 1, 0, 1, 1, 0, 1, 0);
             return;
         }
-        if ((dmg & 1) && (s8)pathControl->segmentHits.surfaceTypes[0] == 8) {
+        if ((dmg & 1) && (s8)pathControl->segmentHits.surfaceTypes[0] == 8 && fhCheatsDamage(1) != 0) {
             state->health = 0;
         } else {
-            state->health--;
+            state->health -= fhCheatsDamage(1);
         }
         doRumble(10.0f);
         if ((s8)state->health <= 0) {
@@ -716,7 +717,7 @@ void arwarwing_handleObjectDamage(GameObject* obj, ArwingState* state) {
                 return;
             }
             doRumble(10.0f);
-            *(s8*)&state->health = *(s8*)&state->health - hitVol;
+            *(s8*)&state->health = *(s8*)&state->health - fhCheatsDamage(hitVol);
             Sfx_PlayFromObject(obj, SFXTRIG_wmap_select_2ac);
             state->flags339.scoreFlag = 1;
             Obj_SetModelColorFadeRecursive(obj, 0x4b, 0xc8, 0, 0, 1);
@@ -1349,7 +1350,7 @@ void arwarwing_addHealth(GameObject* arwing, int amount) {
     ArwingState* state = arwing->extra;
     int clamped;
 
-    *(s8*)&state->health = state->health + amount;
+    *(s8*)&state->health = state->health - fhCheatsDamage(-amount);
     if (*(s8*)&state->health < 0) {
         clamped = 0;
     } else {

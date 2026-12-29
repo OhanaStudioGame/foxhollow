@@ -1,4 +1,5 @@
 #include "foxhollow_touch.h"
+#include "foxhollow_cheats.h"
 #include "foxhollow_cutscene.h"
 #include "foxhollow_quit.h"
 #include "../port/src/foxhollow_touch_model.hpp"
@@ -188,6 +189,10 @@ int main(int argc, char**) {
     }
     click("Cancel");
   }
+  click("Menu"); click("Cheats"); click("Infinite health: off");
+  assert(fhCheatsGet() == FH_CHEAT_HEALTH);
+  click("Cancel");
+  assert(fhCheatsGet() == 0 && !fhTouchMenuOpen());
   edit();
   dragA();
   click("Cancel");
@@ -208,6 +213,12 @@ int main(int argc, char**) {
   click("Menu"); click("Save controls");
   assert(load(path) == changed);
 
+  click("Menu"); click("Cheats"); click("Infinite magic: off"); click("Unlimited items: off"); click("Save controls");
+  assert(load(path)["cheats"].get<int>() == (FH_CHEAT_MAGIC | FH_CHEAT_ITEMS));
+  fhCheatsSet(0); fhTouchInit(directory); frame(); frame();
+  assert(fhCheatsGet() == (FH_CHEAT_MAGIC | FH_CHEAT_ITEMS));
+  click("Menu"); click("Cheats"); click("Infinite magic: on"); click("Unlimited items: on"); click("Settings"); click("Save controls");
+  assert(fhCheatsGet() == 0);
   const auto originalMenu = center("Menu");
   edit(); dragMenu(); click("Cancel");
   assert(std::abs(center("Menu").x - originalMenu.x) < 1.f);

@@ -1,6 +1,7 @@
 #include "foxhollow_touch_model.hpp"
 #include "foxhollow_touch.h"
 #include "foxhollow_camera.h"
+#include "foxhollow_cheats.h"
 #include "foxhollow_cutscene.h"
 #include "foxhollow_quit.h"
 #include <aurora/imgui.h>
@@ -23,6 +24,7 @@ fh::touch::Control& editableControl(int index) {
 }
 bool editing = false;
 bool menuOpen = false;
+bool cheatsOpen = false;
 bool quitPrompt = false;
 int selected = 0;
 std::array<float, 4> hudBounds{};
@@ -43,12 +45,14 @@ std::array<ImVec2, 2> thumbTargets{};
 std::array<fh::touch::Thumb, 2> thumbs{};
 auto previousControls = controls;
 float previousOpacity = opacity, previousDeadzone = deadzone, previousSensitivity = sensitivity;
+int previousCheats = 0;
 void snapshot() {
   previousControls = controls;
   previousMenu = menuControl;
   previousOpacity = opacity;
   previousDeadzone = deadzone;
   previousSensitivity = sensitivity;
+  previousCheats = fhCheatsGet();
 }
 
 bool save() {
@@ -57,6 +61,7 @@ bool save() {
   data["opacity"] = opacity;
   data["deadzone"] = deadzone;
   data["sensitivity"] = sensitivity;
+  data["cheats"] = fhCheatsGet();
   data["controls"] = nlohmann::json::array();
   for (auto& c : controls) data["controls"].push_back({c.x, c.y, c.radius});
   std::ofstream file(path + ".tmp");
@@ -110,6 +115,7 @@ extern "C" void fhTouchInit(const char* userPath) {
     opacity = std::clamp(a, .1f, 1.f);
     deadzone = std::clamp(d, 0.f, .5f);
     sensitivity = std::clamp(s, .5f, 2.f);
+    fhCheatsSet(data.value("cheats", 0));
     snapshot();
   } catch (const nlohmann::json::exception&) {}
 }
@@ -215,6 +221,7 @@ void cancel() {
   opacity = previousOpacity;
   deadzone = previousDeadzone;
   sensitivity = previousSensitivity;
+  fhCheatsSet(previousCheats);
   menuOpen = editing = false;
   saveFailed = false;
   release();
@@ -222,8 +229,22 @@ void cancel() {
 void openMenu() {
   snapshot();
   menuOpen = true;
+  cheatsOpen = false;
   saveFailed = false;
   release();
+}
+void cheat(const char* name, int flag, float scale) {
+  const bool on = (fhCheatsGet() & flag) != 0;
+  ImGui::PushID(flag);
+  if (on) {
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(.50f, .89f, .84f, 1.f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(.50f, .89f, .84f, 1.f));
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(.02f, .08f, .10f, 1.f));
+  }
+  const std::string value = std::string(name) + (on ? text(": on", " : activé") : text(": off", " : désactivé"));
+  if (ImGui::Button(value.c_str(), ImVec2(-FLT_MIN, 52 * scale))) fhCheatsSet(fhCheatsGet() ^ flag);
+  if (on) ImGui::PopStyleColor(3);
+  ImGui::PopID();
 }
 void percentage(const char* label, float& value, float low, float high) {
   ImGui::PushID(label);
@@ -495,6 +516,24 @@ extern "C" void fhTouchDraw(void) {
     ImGui::EndChild();
     footer(scale);
     ImGui::End();
+  } else if (menuOpen && cheatsOpen) {
+    ImGui::SetNextWindowPos(ImVec2(size.x / 2, size.y / 2), ImGuiCond_Always, ImVec2(.5f, .5f));
+    ImGui::SetNextWindowSize(ImVec2(std::min(440 * scale, size.x * .94f), std::min(460 * scale, size.y * .94f)));
+    ImGui::Begin("Cheat settings", nullptr, panelFlags);
+    ImGui::TextUnformatted(text("Cheats", "Triches"));
+    if (ImGui::BeginChild("Cheat fields", ImVec2(0, -(saveFailed ? 90 : 60) * scale))) {
+      cheat(text("Infinite health", "Vie infinie"), FH_CHEAT_HEALTH, scale);
+      cheat(text("Infinite magic", "Magie infinie"), FH_CHEAT_MAGIC, scale);
+      cheat(text("Unlimited items", "Objets illimités"), FH_CHEAT_ITEMS, scale);
+      ImGui::PushTextWrapPos(0.f);
+      ImGui::TextDisabled("%s", text("Items: bomb spores, fireflies, Tricky food, fuel cells, moon seeds and scarabs. You need at least one.",
+                                     "Objets : graines-bombes, lucioles, nourriture de Tricky, cellules d'énergie, graines de lune et scarabées. Il faut en avoir au moins un."));
+      ImGui::PopTextWrapPos();
+      if (ImGui::Button(text("Settings", "Réglages"), ImVec2(-FLT_MIN, 44 * scale))) cheatsOpen = false;
+    }
+    ImGui::EndChild();
+    footer(scale);
+    ImGui::End();
   } else if (menuOpen) {
     ImGui::SetNextWindowPos(ImVec2(size.x / 2, size.y / 2), ImGuiCond_Always, ImVec2(.5f, .5f));
     ImGui::SetNextWindowSize(ImVec2(std::min(440 * scale, size.x * .94f), std::min(460 * scale, size.y * .94f)));
@@ -503,15 +542,17 @@ extern "C" void fhTouchDraw(void) {
     ImGui::SameLine();
     ImGui::TextDisabled("OpenGL ES");
     if (ImGui::BeginChild("Settings fields", ImVec2(0, -(saveFailed ? 90 : 60) * scale))) {
-      if (ImGui::Button(text("Edit controls", "Modifier les boutons"), ImVec2(-FLT_MIN, 52 * scale))) {
+      const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2.f;
+      if (ImGui::Button(text("Edit controls", "Modifier les boutons"), ImVec2(half, 52 * scale))) {
         menuOpen = false;
         editing = true;
         release();
       }
+      ImGui::SameLine();
+      if (ImGui::Button(text("Cheats", "Triches"), ImVec2(half, 52 * scale))) cheatsOpen = true;
       percentage(text("Opacity", "Opacité"), opacity, .1f, 1.f);
       percentage(text("Left stick sensitivity", "Sensibilité du joystick gauche"), sensitivity, .5f, 2.f);
       percentage(text("Deadzone", "Zone morte des joysticks"), deadzone, 0.f, .5f);
-      const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2.f;
       if (ImGui::Button(text("Reset controls", "Réinitialiser"), ImVec2(half, 44 * scale))) {
         controls = fh::touch::defaults;
         menuControl = fh::touch::defaultMenu;
