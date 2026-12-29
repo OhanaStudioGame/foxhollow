@@ -13,6 +13,8 @@ int fhCheatsDamage(int amount);
 int fhCheatsRefill(int flag, int current, int maximum);
 int fhCheatsKeepsItem(int gameBit);
 int fhCheatsMoney(int amount);
+void fhCheatsRequestMaximum(void);
+int fhCheatsTakeMaximum(void);
 
 #ifdef __cplusplus
 }

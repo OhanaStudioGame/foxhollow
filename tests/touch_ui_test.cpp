@@ -219,6 +219,11 @@ int main(int argc, char**) {
   assert(fhCheatsGet() == (FH_CHEAT_MAGIC | FH_CHEAT_ITEMS));
   click("Menu"); click("Cheats"); click("Infinite magic: on"); click("Unlimited items: on"); click("Settings"); click("Save controls");
   assert(fhCheatsGet() == 0);
+  click("Menu"); click("Cheats"); click("Max everything");
+  assert(!fhCheatsTakeMaximum());
+  click("Confirm: no undo");
+  assert(fhCheatsTakeMaximum());
+  click("Cancel");
   const auto originalMenu = center("Menu");
   edit(); dragMenu(); click("Cancel");
   assert(std::abs(center("Menu").x - originalMenu.x) < 1.f);

@@ -18,5 +18,8 @@ int main(void) {
   assert(fhCheatsKeepsItem(0x66C) && fhCheatsKeepsItem(0x13D) && !fhCheatsKeepsItem(0x0A9) && !fhCheatsKeepsItem(0x698));
   fhCheatsSet(255);
   assert(fhCheatsGet() == FH_CHEAT_ALL);
+  assert(!fhCheatsTakeMaximum());
+  fhCheatsRequestMaximum();
+  assert(fhCheatsTakeMaximum() && !fhCheatsTakeMaximum());
   return 0;
 }

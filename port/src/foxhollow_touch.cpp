@@ -25,6 +25,7 @@ fh::touch::Control& editableControl(int index) {
 bool editing = false;
 bool menuOpen = false;
 bool cheatsOpen = false;
+bool confirmMaximum = false;
 bool quitPrompt = false;
 int selected = 0;
 std::array<float, 4> hudBounds{};
@@ -529,7 +530,14 @@ extern "C" void fhTouchDraw(void) {
       ImGui::TextDisabled("%s", text("Items: bomb spores, fireflies, Tricky food, fuel cells, moon seeds and scarabs. You need at least one.",
                                      "Objets : graines-bombes, lucioles, nourriture de Tricky, cellules d'énergie, graines de lune et scarabées. Il faut en avoir au moins un."));
       ImGui::PopTextWrapPos();
-      if (ImGui::Button(text("Settings", "Réglages"), ImVec2(-FLT_MIN, 44 * scale))) cheatsOpen = false;
+      const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2.f;
+      const char* maximum = confirmMaximum ? text("Confirm: no undo", "Confirmer (définitif)") : text("Max everything", "Tout au max");
+      if (ImGui::Button(maximum, ImVec2(half, 44 * scale))) {
+        if (confirmMaximum) fhCheatsRequestMaximum();
+        confirmMaximum = !confirmMaximum;
+      }
+      ImGui::SameLine();
+      if (ImGui::Button(text("Settings", "Réglages"), ImVec2(half, 44 * scale))) cheatsOpen = false;
     }
     ImGui::EndChild();
     footer(scale);
@@ -549,7 +557,10 @@ extern "C" void fhTouchDraw(void) {
         release();
       }
       ImGui::SameLine();
-      if (ImGui::Button(text("Cheats", "Triches"), ImVec2(half, 52 * scale))) cheatsOpen = true;
+      if (ImGui::Button(text("Cheats", "Triches"), ImVec2(half, 52 * scale))) {
+        cheatsOpen = true;
+        confirmMaximum = false;
+      }
       percentage(text("Opacity", "Opacité"), opacity, .1f, 1.f);
       percentage(text("Left stick sensitivity", "Sensibilité du joystick gauche"), sensitivity, .5f, 2.f);
       percentage(text("Deadzone", "Zone morte des joysticks"), deadzone, 0.f, .5f);

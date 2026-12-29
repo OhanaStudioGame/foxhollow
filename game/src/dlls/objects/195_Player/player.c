@@ -15478,6 +15478,35 @@ void playerUpdateWhileTimeStopped(GameObject* obj) {
     }
 }
 
+static void playerRaiseItem(int gameBit, int target) {
+    if ((int)mainGetBit(gameBit) < target) {
+        mainSetBits(gameBit, target);
+    }
+}
+
+static void playerFillEverything(GameObject* obj) {
+    PlayerStatus* status = ((PlayerState*)obj->extra)->playerStatus;
+    if (status->maxHealth < 28) {
+        status->maxHealth = 28;
+    }
+    status->health = status->maxHealth;
+    if (status->maxMagic < 100) {
+        status->maxMagic = 100;
+    }
+    status->magic = status->maxMagic;
+    if (status->healCountMax < 10) {
+        status->healCountMax = 10;
+    }
+    status->healCount = status->healCountMax;
+    playerAddMoney(obj, 200);
+    playerRaiseItem(GAMEBIT_ITEM_BombSpore_Count, 7);
+    playerRaiseItem(GAMEBIT_ITEM_MoonSeed_Count, 7);
+    playerRaiseItem(GAMEBIT_ITEM_TrickyFood_Count, 15);
+    playerRaiseItem(GAMEBIT_ITEM_Firefly_Count, 31);
+    playerRaiseItem(GAMEBIT_ITEM_FireflyNotShown_Count, 31);
+    playerRaiseItem(GAMEBIT_ITEM_FuelCell_Count, 99);
+}
+
 void playerUpdate(GameObject* obj) {
     PlayerState* inner = obj->extra;
     if (inner->cutsceneTimer >= 6.0f) {
@@ -15500,6 +15529,9 @@ void playerUpdate(GameObject* obj) {
 
     if (inner->playerStatus->health > 0) {
         PlayerStatus* status = inner->playerStatus;
+        if (fhCheatsTakeMaximum()) {
+            playerFillEverything(obj);
+        }
         status->health = fhCheatsRefill(FH_CHEAT_HEALTH, status->health, status->maxHealth);
         status->magic = fhCheatsRefill(FH_CHEAT_MAGIC, status->magic, status->maxMagic);
     }
