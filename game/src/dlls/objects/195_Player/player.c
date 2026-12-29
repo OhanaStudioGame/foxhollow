@@ -118,6 +118,7 @@
 #include "dlls/objects/242_iceblast.h"
 #include "main/rcp_dolphin.h"
 #include "main/dll/savegame_env.h"
+#include "main/map_load.h"
 #include "main/dll/dll_0017_savegame.h"
 #include "dolphin/mtx/vec.h"
 #include "main/dll/dll_005A_staffcollision.h"
