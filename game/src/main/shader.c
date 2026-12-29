@@ -109,6 +109,8 @@ int gShaderCurMapEventId;
 int gShaderGameTextLoadedMapId;
 int gMapCurRomListSlot;
 u8 gWarpRequested;
+static u8 gWarpToPoint;
+static SaveGameEnvState gWarpPointEnvironment;
 u8 gRcpWarpTransitionType;
 s16 gPendingWarpIndex;
 s16 gArrivedWarpIndex;
@@ -372,11 +374,12 @@ void loadNextMap(void)
         gWarpArrivalTimer -= 1;
         if ((s8)gWarpArrivalTimer < 0)
         {
-            if (gArrivedWarpIndex > -1 && (s8)gRcpWarpTransitionType != 0)
+            if ((gArrivedWarpIndex > -1 || gWarpToPoint != 0) && (s8)gRcpWarpTransitionType != 0)
             {
                 (*gScreenTransitionInterface)->step(3, SCREEN_TRANSITION_BLACK);
             }
             gArrivedWarpIndex = -1;
+            gWarpToPoint = 0;
             Pause_SetDisabled(0);
         }
     }
@@ -396,6 +399,13 @@ void loadNextMap(void)
             pos->z = gRcpPendingWarpDest.z;
             pos->mapLayer = (s8)gRcpPendingWarpDest.layer;
             pos->angle = (s8)gRcpPendingWarpDest.angle;
+            if (gWarpToPoint != 0)
+            {
+                SaveGameEnvState* environment = saveGameGetEnvState();
+                const f32 timeOfDay = environment->unk00;
+                *environment = gWarpPointEnvironment;
+                environment->unk00 = timeOfDay;
+            }
             mapReload();
             gArrivedWarpIndex = gPendingWarpIndex;
             gPendingWarpIndex = -1;
@@ -406,8 +416,30 @@ void loadNextMap(void)
     }
 }
 
+int warpIsPending(void)
+{
+    return (s8)gWarpRequested != 0 || gWarpToPoint != 0;
+}
+
+void warpToPoint(f32 x, f32 y, f32 z, int layer, int angle, const void* environment)
+{
+    gRcpPendingWarpDest.x = x;
+    gRcpPendingWarpDest.y = y;
+    gRcpPendingWarpDest.z = z;
+    gRcpPendingWarpDest.layer = layer;
+    gRcpPendingWarpDest.angle = angle;
+    memcpy(&gWarpPointEnvironment, environment, sizeof(gWarpPointEnvironment));
+    gPendingWarpIndex = -2;
+    gWarpRequested = 1;
+    gWarpToPoint = 1;
+    *(s8*)&gRcpWarpTransitionType = 1;
+    (*gScreenTransitionInterface)->start(2, SCREEN_TRANSITION_BLACK);
+    Pause_SetDisabled(1);
+}
+
 void warpToMap(int idx, s8 transType)
 {
+    gWarpToPoint = 0;
     u8* p = gMapInfoBuffer;
     getTabEntry(p, MLDF_FILEID_WARPTAB_BIN, idx << 4, 16);
     gRcpPendingWarpDest.x = *(f32*)&(u32){fhSwap32(*(u32*)(p + 0x00))};
@@ -1805,7 +1837,7 @@ void beginLoadingMap(void)
     if (gArrivedWarpIndex == -2 && player != NULL && (currentCharacter == 0 || currentCharacter == 1))
     {
         s16 cam2 = SaveGame_getCamActionNo();
-        if (cam2 != -1)
+        if (cam2 != -1 && gWarpToPoint == 0)
         {
             (*gCameraInterface)->loadTriggeredCamAction(0, cam2, 1);
         }

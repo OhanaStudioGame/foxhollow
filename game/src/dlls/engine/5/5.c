@@ -1,3 +1,4 @@
+#include "foxhollow_cheats.h"
 #include "main/sky_state.h"
 #include "main/dll/savegame_env.h"
 #include "main/dll/savegame_load.h"
@@ -1592,6 +1593,7 @@ void skyUpdateTimeOfDay(void) {
             } else if (((SkyState*)gSkyState)->timeOfDay < 0.0f) {
                 ((SkyState*)gSkyState)->timeOfDay = ((SkyState*)gSkyState)->timeOfDay + gSkySecondsPerDay[0];
             }
+            ((SkyState*)gSkyState)->timeOfDay = fhFunClock(((SkyState*)gSkyState)->timeOfDay);
             if (getSunPos(&time) != 0) {
                 if (((SkyState*)gSkyState)->transitionLatch == 0) {
                     ((SkyState*)gSkyState)->transitionLatch = 1;

@@ -1,6 +1,7 @@
 #define BADDIE_MOVE_STATUS_SIGNED
 
 #include "foxhollow_cheats.h"
+#include "foxhollow_zones.h"
 #include "main/dll/player.h"
 #include "dlls/object_descriptor.h"
 
@@ -116,6 +117,7 @@
 #include "main/player_control_interface.h"
 #include "dlls/objects/242_iceblast.h"
 #include "main/rcp_dolphin.h"
+#include "main/dll/savegame_env.h"
 #include "main/dll/dll_0017_savegame.h"
 #include "dolphin/mtx/vec.h"
 #include "main/dll/dll_005A_staffcollision.h"
@@ -5436,6 +5438,8 @@ f32 gPlayerModelChainOriginY = 0.675f;
 f32 gPlayerModelChainOriginZ = 0.15f;
 f32 lbl_803DC67C = 0.1f;
 f32 lbl_803DC680 = 2.3f;
+extern s8 gSaveGameCurrentSlot;
+static int gPlayerSuperJump = 0;
 f32 lbl_803DC684 = 1.0f;
 int lbl_803DC688[2] = {210, 212};
 f32 lbl_803DC690[2] = {0.030000001f, 0.030000001f};
@@ -12046,7 +12050,7 @@ int playerUpdateAirborneMotion(GameObject* obj, PlayerState* inner, PlayerState*
     }
 
     ps = inner;
-    hdiff = inner->prevWorldPosY - obj->anim.worldPosY;
+    hdiff = fhFunFall(inner->prevWorldPosY - obj->anim.worldPosY);
     if ((inner->flags3F1.b01 != 0) && (inner->flags3F0.b01 == 0)) {
         inner->flags3F0.b01 = 1;
         sfx = surfaceSfxSelectTrigger(ps->surfaceType, ps->footstepSoundId);
@@ -12169,7 +12173,12 @@ int playerUpdateAirborneMotion(GameObject* obj, PlayerState* inner, PlayerState*
 }
 
 int playerUpdateFallingMotion(GameObject* obj, PlayerState* inner, PlayerState* p3) {
-    obj->anim.velocityY = obj->anim.velocityY - lbl_803DC67C * timeDelta;
+    const int launching = gPlayerSuperJump && inner->fallFrames < 4;
+    if (launching) {
+        obj->anim.velocityY = 4.0f;
+    } else {
+        obj->anim.velocityY = obj->anim.velocityY - (gPlayerSuperJump ? 0.06f : lbl_803DC67C) * timeDelta;
+    }
     if (inner->fallFrames > 5 && inner->flags3F1.b01) {
         u16 snd;
         doRumble(5.0f);
@@ -12184,8 +12193,8 @@ int playerUpdateFallingMotion(GameObject* obj, PlayerState* inner, PlayerState* 
         inner->flags3F1.b08 = 1;
         inner->flags3F2.b10 = 1;
     }
-    if (obj->anim.worldPosY <= inner->fallThresholdY ||
-        ((p3->baddie.surfaceFlags & 2) && (p3->baddie.surfaceFlags & 0x20) == 0) || p3->baddie.groundContact != 0) {
+    if (!launching && (obj->anim.worldPosY <= inner->fallThresholdY ||
+        ((p3->baddie.surfaceFlags & 2) && (p3->baddie.surfaceFlags & 0x20) == 0) || p3->baddie.groundContact != 0)) {
         GameObject* sub;
         inner->flags3F0.b80 = 0;
         inner->flags3F0.b10 = 0;
@@ -12472,6 +12481,7 @@ void playerEnterDeepWater(GameObject* obj, PlayerState* inner, PlayerState* stat
 }
 
 void playerStartWallTransition(GameObject* obj, PlayerState* inner, PlayerState* state) {
+    gPlayerSuperJump = 0;
     if (obj->anim.currentMoveProgress > 0.5f) {
         ObjAnim_SetCurrentMove(obj, 0x91, 0.0f, 0);
     } else {
@@ -13765,6 +13775,13 @@ void playerClampVelocityAndMove(GameObject* obj, f32 fv) {
     objMove(obj, x, y, z);
 }
 
+static int playerCanRunFast(PlayerState* inner) {
+    if (inner->baddie.controlMode != 2 || inner->flags3F0.b10 || inner->flags3F0.b04 || getCurSeqNo() != 0) {
+        return 0;
+    }
+    return !inner->flags3F0.b08 || gPlayerSuperJump;
+}
+
 void playerUpdateVelocityFromMotion(GameObject* a, PlayerState* b, BaddieState* baddieState, f32 unusedTimeDelta) {
     MatrixTransform v;
     f32 mtx[16];
@@ -13779,6 +13796,10 @@ void playerUpdateVelocityFromMotion(GameObject* a, PlayerState* b, BaddieState* 
         if (b->flags3F0.b20) {
             f31v = f31v + b->waterCurrentVelA;
             f30v = f30v + b->waterCurrentVelB;
+        }
+        if (playerCanRunFast(b)) {
+            f31v *= fhFunRun();
+            f30v *= fhFunRun();
         }
         v.rotX = b->yaw;
         v.rotY = 0;
@@ -15540,6 +15561,75 @@ static void playerFillEverything(GameObject* obj) {
     playerRaiseItem(GAMEBIT_ITEM_FuelCell_Count, 99);
 }
 
+static int playerIsFree(GameObject* obj) {
+    PlayerState* inner = obj->extra;
+    return inner->characterId != 0 && playerIsInNormalControl(obj) && inner->heldObj == NULL &&
+           inner->focusObject == NULL && obj->anim.parent == NULL && inner->curAnimId != 0x44 && getCurSeqNo() == 0 &&
+           (obj->objectFlags & OBJECT_OBJFLAG_PARENT_SLACK) == 0 && !inner->flags3F0.b02 && !inner->flags3F0.b80 &&
+           !inner->flags3F0.b40 && !warpIsPending();
+}
+
+static void playerSuperJump(GameObject* obj) {
+    PlayerState* inner = obj->extra;
+    if ((fhFunGet() & FH_FUN_JUMP) == 0 || !playerIsInNormalControl(obj) || inner->flags3F0.b20 ||
+        inner->heldObj != NULL || inner->focusObject != NULL || inner->curAnimId == 0x44 || getCurSeqNo() != 0 ||
+        (obj->objectFlags & OBJECT_OBJFLAG_PARENT_SLACK) != 0 || inner->flags3F0.b02 || warpIsPending()) {
+        return;
+    }
+    if (inner->baddie.controlMode != 2) {
+        (*gPlayerInterface)->setState(obj, (void*)inner, 2);
+        inner->baddie.stateExitFn = (BaddieStateExitFn)playerStagedRestoreDefaultControl;
+    }
+    playerStartWallTransition(obj, inner, inner);
+    if (inner->baddie.inputMagnitude < 0.2f) {
+        inner->currentSpeed = 0.0f;
+        inner->baddie.animSpeedA = 0.0f;
+        inner->baddie.animSpeedC = 0.0f;
+    }
+    inner->baddie.moveSpeed = 0.0075f;
+    obj->anim.velocityY = 4.0f;
+    gPlayerSuperJump = 1;
+}
+
+static void playerUpdateZones(GameObject* obj) {
+    PlayerState* inner = obj->extra;
+    const int requested = fhZonesTake();
+    int unlocked = 0;
+    int zone;
+    for (zone = 0; zone < FH_ZONE_COUNT; zone++) {
+        const int bit = fhZonesUnlockBit(zone);
+        if (bit != 0 && mainGetBit(bit) != 0) {
+            unlocked |= 1 << zone;
+        }
+    }
+    fhZonesTrack(gSaveGameCurrentSlot, unlocked);
+    if (!playerIsFree(obj)) {
+        return;
+    }
+    if (requested >= 0) {
+        FhZonePoint point;
+        if (fhZonesWarp(requested) != 0) {
+            unlockLevel(0, 0, 1);
+            warpToMap(fhZonesWarp(requested), 1);
+        } else if (fhZonesPoint(requested, &point)) {
+            unlockLevel(0, 0, 1);
+            warpToPoint(point.x, point.y, point.z, point.layer, point.angle, point.env);
+        }
+        return;
+    }
+    zone = fhZonesFind(coordsToMapCell(obj->anim.localPosX, obj->anim.localPosZ));
+    if (!inner->flags3F0.b20 && inner->flags3F1.b01 && fhZonesStay(zone, timeDelta)) {
+        FhZonePoint point;
+        point.x = obj->anim.localPosX;
+        point.y = obj->anim.localPosY;
+        point.z = obj->anim.localPosZ;
+        point.layer = getCurMapLayer();
+        point.angle = (s8)(obj->anim.rotX >> 8);
+        memcpy(point.env, saveGameGetEnvState(), sizeof(point.env));
+        fhZonesVisit(zone, &point);
+    }
+}
+
 void playerUpdate(GameObject* obj) {
     PlayerState* inner = obj->extra;
     if (inner->cutsceneTimer >= 6.0f) {
@@ -15569,6 +15659,10 @@ void playerUpdate(GameObject* obj) {
         if (request & FH_CHEAT_FILL) {
             playerFillEverything(obj);
         }
+        if (request & FH_CHEAT_LEAP) {
+            playerSuperJump(obj);
+        }
+        playerUpdateZones(obj);
         status->health = fhCheatsRefill(FH_CHEAT_HEALTH, status->health, status->maxHealth);
         status->magic = fhCheatsRefill(FH_CHEAT_MAGIC, status->magic, status->maxMagic);
     }

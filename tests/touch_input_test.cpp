@@ -1,6 +1,7 @@
 #include <SDL3/SDL.h>
 #include "foxhollow_touch.h"
 #include "foxhollow_camera.h"
+#include "foxhollow_cheats.h"
 #include <dolphin/pad.h>
 #include <cassert>
 #include <cstdlib>
@@ -86,4 +87,15 @@ int main() {
   assert(!fhFreeCameraFilterStick(80, 0, 0, 0));
   fingers.clear(); fhTouchUpdate();
   assert(fhFreeCameraFilterStick(80, 0, 0, 0));
+  fingers = {{11, .92f, .88f, 1}}; fhTouchUpdate();
+  assert(fhCheatsTakeRequest() == 0);
+  fingers.clear(); fhTouchUpdate();
+  fhFunSet(FH_FUN_JUMP | FH_FUN_SPEED);
+  fingers = {{12, .16f, .64f, 1}, {13, .92f, .88f, 1}}; fhTouchUpdate();
+  assert(result.stickY > 50 && result.button == 0 && fhCheatsTakeRequest() == FH_CHEAT_LEAP);
+  fhTouchUpdate(); assert(fhCheatsTakeRequest() == 0);
+  fingers.clear(); fhTouchUpdate();
+  fingers = {{14, .63f, .12f, 1}}; fhTouchUpdate(); fhTouchUpdate();
+  assert(fhFunSpeed() == 2.f && fhCheatsTakeRequest() == 0);
+  fingers.clear(); fhTouchUpdate();
 }

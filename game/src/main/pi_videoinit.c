@@ -1,3 +1,5 @@
+#include "foxhollow_cheats.h"
+#include "main/objseq.h"
 #include "dolphin/os/OSReport.h"
 #include "dolphin/PPCArch.h"
 #include "dolphin/mtx.h"
@@ -345,6 +347,9 @@ void waitNextFrame(void) {
     OSStartStopwatch(&gFrameStopwatch);
     VIGetRetraceCount();
     timeDelta = 60.0f * (0.001f * gFrameElapsedMs);
+    if (getCurSeqNo() == 0) {
+        timeDelta *= fhFunSpeed();
+    }
     if (gDvdErrorPauseActive != 0) {
         timeDelta = 0.0f;
     }

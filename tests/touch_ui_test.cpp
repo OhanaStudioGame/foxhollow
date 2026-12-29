@@ -1,5 +1,6 @@
 #include "foxhollow_touch.h"
 #include "foxhollow_cheats.h"
+#include "foxhollow_zones.h"
 #include "foxhollow_cutscene.h"
 #include "foxhollow_quit.h"
 #include "../port/src/foxhollow_touch_model.hpp"
@@ -228,6 +229,34 @@ int main(int argc, char**) {
   click("Max everything"); click("Confirm: no undo");
   assert(fhCheatsTakeRequest() == FH_CHEAT_FILL);
   click("Cancel");
+  click("Menu"); click("Fun"); click("Super jump: off"); click("Speed button: off"); click("Night");
+  assert(fhFunGet() == (FH_FUN_JUMP | FH_FUN_SPEED) && fhFunGetClock() == FH_CLOCK_NIGHT);
+  click("Cancel");
+  assert(fhFunGet() == 0 && fhFunGetClock() == FH_CLOCK_NORMAL);
+  for (ImVec2 size : {ImVec2(640, 480), ImVec2(2400, 1080), ImVec2(960, 540)}) {
+    io.DisplaySize = size; frame(); frame(); frame();
+    click("Menu"); click("Fun");
+    for (const char* label : {"Teleport", "Settings", "Cancel"}) {
+      auto rect = items.at(label);
+      assert(rect.Min.y >= 0 && rect.Max.y <= items.at("Save controls").Max.y);
+    }
+    assert(items.at("Teleport").Max.y < items.at("Cancel").Min.y);
+    click("Teleport");
+    assert(items.at("Back to fun").Max.y < items.at("Cancel").Min.y);
+    click("Back to fun"); click("Settings"); click("Cancel");
+  }
+  FhZonePoint point{1, 2, 3, 0, 0, {}};
+  fhZonesTrack(0, 0);
+  fhZonesVisit(0, &point);
+  click("Menu"); click("Fun"); click("Teleport"); click("Cape Claw");
+  assert(!items.contains("Go!"));
+  click("ThornTail Hollow");
+  assert(fhZonesTake() == -1);
+  click("Go!");
+  assert(fhZonesTake() == 0 && !fhTouchMenuOpen());
+  click("Menu"); click("Fun"); click("Fast run: off"); click("One-hit kills: off"); click("Morning"); click("Save controls");
+  fhFunSet(0); fhFunSetClock(0); fhTouchInit(directory); frame(); frame();
+  assert(fhFunGet() == (FH_FUN_RUN | FH_FUN_STRIKE) && fhFunGetClock() == FH_CLOCK_MORNING);
   const auto originalMenu = center("Menu");
   edit(); dragMenu(); click("Cancel");
   assert(std::abs(center("Menu").x - originalMenu.x) < 1.f);
@@ -243,6 +272,9 @@ int main(int argc, char**) {
   click("Menu"); assert(fhTouchMenuOpen()); click("Cancel");
   auto legacy = moved;
   legacy.erase("menu");
+  legacy.erase("quick");
+  legacy.erase("fun");
+  legacy.erase("clock");
   { std::ofstream file(path / "touch.json"); file << legacy.dump(); }
   fhTouchInit(directory); frame(); frame();
   assert(std::abs(center("Menu").x - originalMenu.x) < 1.f);

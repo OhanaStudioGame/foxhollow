@@ -20,6 +20,9 @@ inline constexpr std::array<Control, 14> defaults{{
     {"Left", .34f, .76f, .04f, 1}, {"Right", .44f, .76f, .04f, 2},
 }};
 inline constexpr Control defaultMenu{"Menu", .55f, .93f, .05f, 0};
+inline constexpr std::array<Control, 2> defaultQuick{{
+    {"Jump", .92f, .88f, .055f, 0}, {"Speed", .63f, .12f, .045f, 0},
+}};
 inline std::array<float, 2> menuSize(const Control& control, float width, float height) {
   const float unit = std::min(width, height);
   const float scale = std::clamp(unit / 480.f, .75f, 3.f);

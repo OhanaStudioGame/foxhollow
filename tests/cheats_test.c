@@ -22,5 +22,25 @@ int main(void) {
   fhCheatsRequest(FH_CHEAT_FILL);
   fhCheatsRequest(FH_CHEAT_UNLOCK | 8);
   assert(fhCheatsTakeRequest() == (FH_CHEAT_FILL | FH_CHEAT_UNLOCK) && !fhCheatsTakeRequest());
+  assert(fhFunGet() == 0 && fhFunRun() == 1.0f && fhFunSpeed() == 1.0f);
+  assert(fhFunStrike(1, 5) == 1 && fhFunFall(300.0f) == 300.0f && fhFunClock(123.0f) == 123.0f);
+  fhFunCycleSpeed();
+  assert(fhFunSpeed() == 1.0f);
+  fhFunSet(FH_FUN_ALL | 64);
+  assert(fhFunGet() == FH_FUN_ALL && fhFunRun() > 1.0f);
+  assert(fhFunStrike(1, 5) == 5 && fhFunStrike(0, 5) == 0 && fhFunStrike(7, 5) == 7);
+  assert(fhFunFall(300.0f) == 0.0f && fhFunFall(-20.0f) == -20.0f);
+  fhFunCycleSpeed();
+  assert(fhFunSpeed() == 2.0f);
+  fhFunCycleSpeed();
+  assert(fhFunSpeed() == 0.5f);
+  fhFunSet(FH_FUN_JUMP);
+  assert(fhFunSpeed() == 1.0f);
+  fhFunSetClock(FH_CLOCK_NIGHT);
+  assert(fhFunClock(10.0f) == 82800.0f);
+  fhFunSetClock(99);
+  assert(fhFunGetClock() == FH_CLOCK_NORMAL);
+  fhCheatsRequest(FH_CHEAT_LEAP);
+  assert(fhCheatsTakeRequest() == FH_CHEAT_LEAP);
   return 0;
 }

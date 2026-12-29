@@ -2,6 +2,7 @@
 #include "foxhollow_touch.h"
 #include "foxhollow_camera.h"
 #include "foxhollow_cheats.h"
+#include "foxhollow_zones.h"
 #include "foxhollow_cutscene.h"
 #include "foxhollow_quit.h"
 #include <aurora/imgui.h>
@@ -19,12 +20,27 @@ namespace {
 auto controls = fh::touch::defaults;
 auto menuControl = fh::touch::defaultMenu;
 auto previousMenu = menuControl;
+auto quick = fh::touch::defaultQuick;
+auto previousQuick = quick;
+constexpr int menuIndex = static_cast<int>(fh::touch::defaults.size());
+constexpr int quickIndex = menuIndex + 1;
+constexpr int controlCount = quickIndex + static_cast<int>(fh::touch::defaultQuick.size());
+constexpr std::array<int, 2> quickFlags{FH_FUN_JUMP, FH_FUN_SPEED};
+bool quickShown(size_t index) { return (fhFunGet() & quickFlags[index]) != 0; }
+bool editableShown(int index) { return index < quickIndex || quickShown(static_cast<size_t>(index - quickIndex)); }
 fh::touch::Control& editableControl(int index) {
-  return index == static_cast<int>(controls.size()) ? menuControl : controls[index];
+  if (index >= quickIndex) return quick[static_cast<size_t>(index - quickIndex)];
+  return index == menuIndex ? menuControl : controls[index];
+}
+const fh::touch::Control& defaultControl(int index) {
+  if (index >= quickIndex) return fh::touch::defaultQuick[static_cast<size_t>(index - quickIndex)];
+  return index == menuIndex ? fh::touch::defaultMenu : fh::touch::defaults[index];
 }
 bool editing = false;
 bool menuOpen = false;
-bool cheatsOpen = false;
+enum class Page { Main, Cheats, Fun, Zones };
+Page page = Page::Main;
+int confirmZone = -1;
 int confirmAction = 0;
 bool quitPrompt = false;
 int selected = 0;
@@ -39,6 +55,8 @@ bool french = false;
 const char* text(const char* english, const char* translated) { return french ? translated : english; }
 std::string path;
 constexpr int cameraContact = -3;
+constexpr int quickContact = -10;
+std::array<bool, 2> quickPressed{};
 struct Contact { SDL_TouchID device; SDL_FingerID finger; int control; float x, y; };
 std::array<Contact, 16> contacts;
 int contactCount = 0;
@@ -46,7 +64,7 @@ std::array<ImVec2, 2> thumbTargets{};
 std::array<fh::touch::Thumb, 2> thumbs{};
 auto previousControls = controls;
 float previousOpacity = opacity, previousDeadzone = deadzone, previousSensitivity = sensitivity;
-int previousCheats = 0;
+int previousCheats = 0, previousFun = 0, previousClock = 0;
 void snapshot() {
   previousControls = controls;
   previousMenu = menuControl;
@@ -54,6 +72,9 @@ void snapshot() {
   previousDeadzone = deadzone;
   previousSensitivity = sensitivity;
   previousCheats = fhCheatsGet();
+  previousFun = fhFunGet();
+  previousClock = fhFunGetClock();
+  previousQuick = quick;
 }
 
 bool save() {
@@ -63,6 +84,10 @@ bool save() {
   data["deadzone"] = deadzone;
   data["sensitivity"] = sensitivity;
   data["cheats"] = fhCheatsGet();
+  data["fun"] = fhFunGet();
+  data["clock"] = fhFunGetClock();
+  data["quick"] = nlohmann::json::array();
+  for (auto& c : quick) data["quick"].push_back({c.x, c.y, c.radius});
   data["controls"] = nlohmann::json::array();
   for (auto& c : controls) data["controls"].push_back({c.x, c.y, c.radius});
   std::ofstream file(path + ".tmp");
@@ -82,6 +107,7 @@ extern "C" void fhTouchInit(const char* userPath) {
   const char* fps = std::getenv("FOXHOLLOW_SHOW_FPS");
   showFps = fps && std::string(fps) == "1";
   snapshot();
+  fhZonesInit(userPath);
   if (!userPath) return;
   path = std::string(userPath) + "/touch.json";
   try {
@@ -111,12 +137,28 @@ extern "C" void fhTouchInit(const char* userPath) {
       loadedMenu.radius = menu.at(2).get<float>();
       if (!fh::touch::valid(loadedMenu.x, loadedMenu.y, loadedMenu.radius)) return;
     }
+    auto loadedQuick = fh::touch::defaultQuick;
+    if (data.contains("quick")) {
+      auto& saved = data.at("quick");
+      if (saved.size() != loadedQuick.size()) return;
+      for (size_t i = 0; i < loadedQuick.size(); ++i) {
+        loadedQuick[i].x = saved.at(i).at(0).get<float>();
+        loadedQuick[i].y = saved.at(i).at(1).get<float>();
+        loadedQuick[i].radius = saved.at(i).at(2).get<float>();
+        if (!fh::touch::valid(loadedQuick[i].x, loadedQuick[i].y, loadedQuick[i].radius)) return;
+      }
+    }
+    const int loadedFun = data.value("fun", 0);
+    const int loadedClock = data.value("clock", 0);
+    quick = loadedQuick;
     menuControl = loadedMenu;
     controls = loaded;
     opacity = std::clamp(a, .1f, 1.f);
     deadzone = std::clamp(d, 0.f, .5f);
     sensitivity = std::clamp(s, .5f, 2.f);
     fhCheatsSet(data.value("cheats", 0));
+    fhFunSet(loadedFun);
+    fhFunSetClock(loadedClock);
     snapshot();
   } catch (const nlohmann::json::exception&) {}
 }
@@ -125,6 +167,7 @@ extern "C" void fhTouchUpdate(void) {
   PADStatus status{};
   thumbTargets = {};
   pressed = {};
+  quickPressed = {};
   auto* window = SDL_GetKeyboardFocus();
   if (!window || editing || menuOpen || quitPrompt || !enabled) {
     contactCount = 0;
@@ -174,10 +217,21 @@ extern "C" void fhTouchUpdate(void) {
           float distance = std::hypot((finger.x - c.x) * w, (finger.y - c.y) * h) / (c.radius * unit);
           if (distance < nearest) { nearest = distance; selected = static_cast<int>(i); }
         }
-        if (selected < 0) selected = fhFreeCameraEnabled() && finger.x > .3f ? cameraContact : -2;
+        for (size_t i = 0; i < quick.size(); ++i) {
+          if (!quickShown(i)) continue;
+          auto& c = quick[i];
+          float distance = std::hypot((finger.x - c.x) * w, (finger.y - c.y) * h) / (c.radius * unit);
+          if (distance < nearest) { nearest = distance; selected = quickContact - static_cast<int>(i); }
+        }
+        if (selected <= quickContact && !releaseGuard) {
+          if (selected == quickContact) fhCheatsRequest(FH_CHEAT_LEAP);
+          else fhFunCycleSpeed();
+        }
+        if (selected == -1) selected = fhFreeCameraEnabled() && finger.x > .3f ? cameraContact : -2;
       }
       contacts[contactCount++] = {devices[d], finger.id, selected, finger.x, finger.y};
       cameraStick |= selected == 1;
+      if (selected <= quickContact && !releaseGuard) quickPressed[static_cast<size_t>(quickContact - selected)] = true;
       if (selected < 0) continue;
       if (!releaseGuard) pressed[selected] = true;
       auto& c = editableControl(selected);
@@ -223,6 +277,9 @@ void cancel() {
   deadzone = previousDeadzone;
   sensitivity = previousSensitivity;
   fhCheatsSet(previousCheats);
+  fhFunSet(previousFun);
+  fhFunSetClock(previousClock);
+  quick = previousQuick;
   menuOpen = editing = false;
   saveFailed = false;
   release();
@@ -230,7 +287,7 @@ void cancel() {
 void openMenu() {
   snapshot();
   menuOpen = true;
-  cheatsOpen = false;
+  page = Page::Main;
   saveFailed = false;
   release();
 }
@@ -246,6 +303,34 @@ void cheat(const char* name, int flag, float scale) {
   if (ImGui::Button(value.c_str(), ImVec2(-FLT_MIN, 48 * scale))) fhCheatsSet(fhCheatsGet() ^ flag);
   if (on) ImGui::PopStyleColor(3);
   ImGui::PopID();
+}
+void toggled(bool on) {
+  if (!on) return;
+  ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(.50f, .89f, .84f, 1.f));
+  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(.50f, .89f, .84f, 1.f));
+  ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(.02f, .08f, .10f, 1.f));
+}
+void fun(const char* name, int flag, float width, float scale) {
+  const bool on = (fhFunGet() & flag) != 0;
+  toggled(on);
+  const std::string value = std::string(name) + (on ? text(": on", " : oui") : text(": off", " : non"));
+  if (ImGui::Button(value.c_str(), ImVec2(width, 48 * scale))) fhFunSet(fhFunGet() ^ flag);
+  if (on) ImGui::PopStyleColor(3);
+}
+void clockChoice(const char* name, int clock, float width, float scale) {
+  const bool on = fhFunGetClock() == clock;
+  toggled(on);
+  if (ImGui::Button(name, ImVec2(width, 48 * scale))) fhFunSetClock(clock);
+  if (on) ImGui::PopStyleColor(3);
+}
+const char* quickLabel(size_t index) {
+  if (index == 0) return text("JUMP", "SAUT");
+  const float speed = fhFunSpeed();
+  return speed == 2.f ? "x2" : speed == .5f ? "x0.5" : "x1";
+}
+const char* editableLabel(int index) {
+  if (index < quickIndex) return editableControl(index).label;
+  return index == quickIndex ? text("Jump", "Saut") : text("Speed", "Vitesse");
 }
 void oneShot(const char* name, int action, float width, float scale) {
   const bool armed = confirmAction == action;
@@ -374,6 +459,22 @@ void drawControls(ImDrawList* draw, ImVec2 origin, ImVec2 size, bool preview) {
     }
   }
 }
+void drawQuick(ImDrawList* draw, ImVec2 origin, ImVec2 size, bool preview) {
+  const float unit = std::min(size.x, size.y);
+  const float alpha = preview ? .85f : opacity;
+  const float strong = std::min(1.f, alpha + .35f);
+  for (size_t i = 0; i < quick.size(); ++i) {
+    if (!quickShown(i)) continue;
+    const auto& c = quick[i];
+    const float r = c.radius * unit;
+    const ImVec2 center(origin.x + c.x * size.x, origin.y + c.y * size.y);
+    const bool chosen = preview && selected == quickIndex + static_cast<int>(i);
+    const bool active = chosen || (!preview && quickPressed[i]) || (!preview && i == 1 && fhFunSpeed() != 1.f);
+    if (chosen) draw->AddCircle(center, r * 1.2f, color(255, 181, 71, 1.f), 64, 3.f);
+    drawPill(draw, center, r, r * .66f, active, true, alpha);
+    label(draw, quickLabel(i), center, r * .62f, active ? color(6, 20, 25, 1.f) : color(238, 247, 245, strong));
+  }
+}
 constexpr ImGuiWindowFlags panelFlags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings |
                                        ImGuiWindowFlags_NoMove;
 }
@@ -430,7 +531,10 @@ extern "C" void fhTouchDraw(void) {
   io.FontGlobalScale = scale * 16.25f / font->FontSize;
   auto* background = ImGui::GetBackgroundDrawList();
   if (fhTouchMenuOpen()) background->AddRectFilled(ImVec2(0, 0), size, IM_COL32(10, 17, 28, 255));
-  else if (enabled) drawControls(background, ImVec2(0, 0), size, false);
+  else if (enabled) {
+    drawControls(background, ImVec2(0, 0), size, false);
+    drawQuick(background, ImVec2(0, 0), size, false);
+  }
   if (showFps && !fhTouchMenuOpen()) {
     ImGui::SetNextWindowPos(ImVec2(12 * scale, 12 * scale), ImGuiCond_Always);
     ImGui::SetNextWindowBgAlpha(.65f);
@@ -470,13 +574,14 @@ extern "C" void fhTouchDraw(void) {
     if (ImGui::IsItemClicked()) {
       dragging = false;
       float nearest = FLT_MAX;
-      for (size_t i = 0; i < controls.size(); ++i) {
-        const auto& c = controls[i];
+      for (int i = 0; i < controlCount; ++i) {
+        if (i == menuIndex || !editableShown(i)) continue;
+        const auto& c = editableControl(i);
         float radius = std::max(c.radius * std::min(canvas.x, canvas.y), 22 * scale);
         float distance = std::hypot(io.MousePos.x - origin.x - c.x * canvas.x,
                                     io.MousePos.y - origin.y - c.y * canvas.y) / radius;
         if (distance <= 1.f && distance < nearest) {
-          selected = static_cast<int>(i);
+          selected = i;
           nearest = distance;
           dragging = true;
         }
@@ -500,6 +605,7 @@ extern "C" void fhTouchDraw(void) {
     draw->AddRectFilled(origin, corner, IM_COL32(18, 30, 46, 255), 8 * scale);
     draw->AddRect(origin, corner, IM_COL32(60, 90, 115, 255), 8 * scale);
     drawControls(draw, origin, canvas, true);
+    drawQuick(draw, origin, canvas, true);
     auto menuExtent = fh::touch::menuSize(menuControl, size.x, size.y);
     ImVec2 menuCenter(origin.x + menuControl.x * canvas.x, origin.y + menuControl.y * canvas.y);
     ImVec2 menuMin(menuCenter.x - menuExtent[0] * fit / 2, menuCenter.y - menuExtent[1] * fit / 2);
@@ -512,12 +618,10 @@ extern "C" void fhTouchDraw(void) {
     ImGui::TextUnformatted(text("Edit controls", "Modifier les boutons"));
     if (ImGui::BeginChild("Layout fields", ImVec2(0, -(saveFailed ? 90 : 60) * scale))) {
       ImGui::SetNextItemWidth(-FLT_MIN);
-      if (ImGui::BeginCombo("##Control", editableControl(selected).label)) {
-        for (size_t i = 0; i < controls.size(); ++i)
-          if (ImGui::Selectable(controls[i].label, selected == static_cast<int>(i), 0, ImVec2(0, 32 * scale)))
-            selected = static_cast<int>(i);
-        if (ImGui::Selectable("Menu", selected == static_cast<int>(controls.size()), 0, ImVec2(0, 32 * scale)))
-          selected = static_cast<int>(controls.size());
+      if (ImGui::BeginCombo("##Control", editableLabel(selected))) {
+        for (int i = 0; i < controlCount; ++i)
+          if (editableShown(i) && ImGui::Selectable(editableLabel(i), selected == i, 0, ImVec2(0, 32 * scale)))
+            selected = i;
         ImGui::EndCombo();
       }
       auto& c = editableControl(selected);
@@ -526,13 +630,13 @@ extern "C" void fhTouchDraw(void) {
       percentage(text("Size", "Taille"), c.radius, .025f, .20f);
       if (selected == static_cast<int>(controls.size())) fh::touch::constrainMenu(c, size.x, size.y);
       else fh::touch::constrain(c, size.x / size.y);
-      if (ImGui::Button(text("Reset selected", "Réinitialiser ce bouton"), ImVec2(-FLT_MIN, 44 * scale))) c = selected == static_cast<int>(controls.size()) ? fh::touch::defaultMenu : fh::touch::defaults[selected];
+      if (ImGui::Button(text("Reset selected", "Réinitialiser ce bouton"), ImVec2(-FLT_MIN, 44 * scale))) c = defaultControl(selected);
       if (ImGui::Button(text("Settings", "Réglages"), ImVec2(-FLT_MIN, 44 * scale))) { editing = false; menuOpen = true; }
     }
     ImGui::EndChild();
     footer(scale);
     ImGui::End();
-  } else if (menuOpen && cheatsOpen) {
+  } else if (menuOpen && page == Page::Cheats) {
     ImGui::SetNextWindowPos(ImVec2(size.x / 2, size.y / 2), ImGuiCond_Always, ImVec2(.5f, .5f));
     ImGui::SetNextWindowSize(ImVec2(std::min(440 * scale, size.x * .94f), std::min(460 * scale, size.y * .94f)));
     ImGui::Begin("Cheat settings", nullptr, panelFlags);
@@ -549,7 +653,82 @@ extern "C" void fhTouchDraw(void) {
       oneShot(text("Max everything", "Tout au max"), FH_CHEAT_FILL, half, scale);
       ImGui::SameLine();
       oneShot(text("Unlock everything", "Tout débloquer"), FH_CHEAT_UNLOCK, half, scale);
-      if (ImGui::Button(text("Settings", "Réglages"), ImVec2(-FLT_MIN, 44 * scale))) cheatsOpen = false;
+      if (ImGui::Button(text("Settings", "Réglages"), ImVec2(-FLT_MIN, 44 * scale))) page = Page::Main;
+    }
+    ImGui::EndChild();
+    footer(scale);
+    ImGui::End();
+  } else if (menuOpen && page == Page::Fun) {
+    ImGui::SetNextWindowPos(ImVec2(size.x / 2, size.y / 2), ImGuiCond_Always, ImVec2(.5f, .5f));
+    ImGui::SetNextWindowSize(ImVec2(std::min(460 * scale, size.x * .94f), std::min(460 * scale, size.y * .94f)));
+    ImGui::Begin("Fun settings", nullptr, panelFlags);
+    ImGui::TextUnformatted(text("Fun", "S'amuser"));
+    if (ImGui::BeginChild("Fun fields", ImVec2(0, -(saveFailed ? 90 : 60) * scale))) {
+      const float gap = ImGui::GetStyle().ItemSpacing.x;
+      const float half = (ImGui::GetContentRegionAvail().x - gap) / 2.f;
+      const float quarter = (ImGui::GetContentRegionAvail().x - gap * 3) / 4.f;
+      fun(text("Super jump", "Super saut"), FH_FUN_JUMP, half, scale);
+      ImGui::SameLine();
+      fun(text("Fast run", "Course rapide"), FH_FUN_RUN, half, scale);
+      fun(text("One-hit kills", "Coups surpuissants"), FH_FUN_STRIKE, half, scale);
+      ImGui::SameLine();
+      fun(text("Speed button", "Bouton vitesse"), FH_FUN_SPEED, half, scale);
+      ImGui::PushTextWrapPos(0.f);
+      ImGui::TextDisabled("%s", text("Super jump and speed each add a button on screen.",
+                                     "Super saut et vitesse ajoutent chacun un bouton à l'écran."));
+      ImGui::PopTextWrapPos();
+      ImGui::TextUnformatted(text("Time of day", "Heure du jour"));
+      clockChoice(text("Normal", "Normale"), FH_CLOCK_NORMAL, quarter, scale);
+      ImGui::SameLine();
+      clockChoice(text("Morning", "Matin"), FH_CLOCK_MORNING, quarter, scale);
+      ImGui::SameLine();
+      clockChoice(text("Noon", "Soleil"), FH_CLOCK_NOON, quarter, scale);
+      ImGui::SameLine();
+      clockChoice(text("Night", "Nuit"), FH_CLOCK_NIGHT, quarter, scale);
+      if (ImGui::Button(text("Teleport", "Téléportation"), ImVec2(half, 48 * scale))) {
+        page = Page::Zones;
+        confirmZone = -1;
+      }
+      ImGui::SameLine();
+      if (ImGui::Button(text("Settings", "Réglages"), ImVec2(half, 48 * scale))) page = Page::Main;
+    }
+    ImGui::EndChild();
+    footer(scale);
+    ImGui::End();
+  } else if (menuOpen && page == Page::Zones) {
+    ImGui::SetNextWindowPos(ImVec2(size.x / 2, size.y / 2), ImGuiCond_Always, ImVec2(.5f, .5f));
+    ImGui::SetNextWindowSize(ImVec2(std::min(660 * scale, size.x * .94f), std::min(460 * scale, size.y * .94f)));
+    ImGui::Begin("Teleport settings", nullptr, panelFlags);
+    ImGui::TextUnformatted(text("Teleport", "Téléportation"));
+    if (ImGui::BeginChild("Zone fields", ImVec2(0, -(saveFailed ? 90 : 60) * scale))) {
+      const float third = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 2) / 3.f;
+      ImGui::PushTextWrapPos(0.f);
+      ImGui::TextDisabled("%s", text("A zone lights up after you have walked there. Tap twice to leave.",
+                                     "Une zone s'allume après y être passé à pied. Touche deux fois pour partir."));
+      ImGui::PopTextWrapPos();
+      for (int zone = 0; zone < FH_ZONE_COUNT; ++zone) {
+        const bool armed = confirmZone == zone;
+        if (zone % 3 != 0) ImGui::SameLine();
+        ImGui::PushID(zone);
+        ImGui::BeginDisabled(!fhZonesAvailable(zone));
+        if (armed) {
+          ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(1.f, .71f, .28f, 1.f));
+          ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1.f, .71f, .28f, 1.f));
+          ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(.10f, .07f, .02f, 1.f));
+        }
+        if (ImGui::Button(armed ? text("Go!", "C'est parti !") : fhZonesName(zone), ImVec2(third, 44 * scale))) {
+          if (armed) {
+            fhZonesRequest(zone);
+            cancel();
+          }
+          confirmZone = armed ? -1 : zone;
+        }
+        if (armed) ImGui::PopStyleColor(3);
+        ImGui::EndDisabled();
+        ImGui::PopID();
+      }
+      ImGui::SameLine();
+      if (ImGui::Button(text("Back to fun", "Retour"), ImVec2(third, 44 * scale))) page = Page::Fun;
     }
     ImGui::EndChild();
     footer(scale);
@@ -566,19 +745,24 @@ extern "C" void fhTouchDraw(void) {
       if (ImGui::Button(text("Edit controls", "Modifier les boutons"), ImVec2(half, 52 * scale))) {
         menuOpen = false;
         editing = true;
+        if (!editableShown(selected)) selected = 0;
         release();
       }
       ImGui::SameLine();
-      if (ImGui::Button(text("Cheats", "Triches"), ImVec2(half, 52 * scale))) {
-        cheatsOpen = true;
+      const float quarter = (half - ImGui::GetStyle().ItemSpacing.x) / 2.f;
+      if (ImGui::Button(text("Cheats", "Triches"), ImVec2(quarter, 52 * scale))) {
+        page = Page::Cheats;
         confirmAction = 0;
       }
+      ImGui::SameLine();
+      if (ImGui::Button(text("Fun", "S'amuser"), ImVec2(quarter, 52 * scale))) page = Page::Fun;
       percentage(text("Opacity", "Opacité"), opacity, .1f, 1.f);
       percentage(text("Left stick sensitivity", "Sensibilité du joystick gauche"), sensitivity, .5f, 2.f);
       percentage(text("Deadzone", "Zone morte des joysticks"), deadzone, 0.f, .5f);
       if (ImGui::Button(text("Reset controls", "Réinitialiser"), ImVec2(half, 44 * scale))) {
         controls = fh::touch::defaults;
         menuControl = fh::touch::defaultMenu;
+        quick = fh::touch::defaultQuick;
         opacity = .45f;
         deadzone = .15f;
         sensitivity = 1.f;

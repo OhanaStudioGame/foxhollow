@@ -1,3 +1,4 @@
+#include "foxhollow_cheats.h"
 #include "dlls/object_descriptor.h"
 #include "main/dll/player.h"
 #include "main/track_bbox.h"
@@ -392,6 +393,7 @@ int dll_19_updateHitReaction(GameObject* obj, void* baddieState, void* hitbox, s
         } else {
             v24 = 0;
         }
+        v24 = fhFunStrike(v24, ((BaddieState*)baddieState)->hitPoints);
         ((BaddieState*)baddieState)->hitPoints = ((BaddieState*)baddieState)->hitPoints - v24;
         if (((BaddieState*)baddieState)->hitPoints < 1) {
             state->flags400 = state->flags400 | DLL19_FLAG_OSC_RISING;
