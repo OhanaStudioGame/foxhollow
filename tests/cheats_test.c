@@ -18,8 +18,9 @@ int main(void) {
   assert(fhCheatsKeepsItem(0x66C) && fhCheatsKeepsItem(0x13D) && !fhCheatsKeepsItem(0x0A9) && !fhCheatsKeepsItem(0x698));
   fhCheatsSet(255);
   assert(fhCheatsGet() == FH_CHEAT_ALL);
-  assert(!fhCheatsTakeMaximum());
-  fhCheatsRequestMaximum();
-  assert(fhCheatsTakeMaximum() && !fhCheatsTakeMaximum());
+  assert(!fhCheatsTakeRequest());
+  fhCheatsRequest(FH_CHEAT_FILL);
+  fhCheatsRequest(FH_CHEAT_UNLOCK | 8);
+  assert(fhCheatsTakeRequest() == (FH_CHEAT_FILL | FH_CHEAT_UNLOCK) && !fhCheatsTakeRequest());
   return 0;
 }

@@ -220,9 +220,13 @@ int main(int argc, char**) {
   click("Menu"); click("Cheats"); click("Infinite magic: on"); click("Unlimited items: on"); click("Settings"); click("Save controls");
   assert(fhCheatsGet() == 0);
   click("Menu"); click("Cheats"); click("Max everything");
-  assert(!fhCheatsTakeMaximum());
+  assert(!fhCheatsTakeRequest());
+  click("Unlock everything");
+  assert(!fhCheatsTakeRequest());
   click("Confirm: no undo");
-  assert(fhCheatsTakeMaximum());
+  assert(fhCheatsTakeRequest() == FH_CHEAT_UNLOCK);
+  click("Max everything"); click("Confirm: no undo");
+  assert(fhCheatsTakeRequest() == FH_CHEAT_FILL);
   click("Cancel");
   const auto originalMenu = center("Menu");
   edit(); dragMenu(); click("Cancel");

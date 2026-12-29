@@ -1,7 +1,7 @@
 #include "foxhollow_cheats.h"
 
 static int sFlags;
-static int sMaximum;
+static int sRequest;
 
 void fhCheatsSet(int flags) { sFlags = flags & FH_CHEAT_ALL; }
 
@@ -15,11 +15,11 @@ int fhCheatsRefill(int flag, int current, int maximum) {
 
 int fhCheatsMoney(int amount) { return (sFlags & FH_CHEAT_ITEMS) != 0 && amount < 0 ? 0 : amount; }
 
-void fhCheatsRequestMaximum(void) { sMaximum = 1; }
+void fhCheatsRequest(int actions) { sRequest |= actions & (FH_CHEAT_FILL | FH_CHEAT_UNLOCK); }
 
-int fhCheatsTakeMaximum(void) {
-  const int requested = sMaximum;
-  sMaximum = 0;
+int fhCheatsTakeRequest(void) {
+  const int requested = sRequest;
+  sRequest = 0;
   return requested;
 }
 

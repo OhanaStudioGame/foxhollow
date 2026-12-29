@@ -25,7 +25,7 @@ fh::touch::Control& editableControl(int index) {
 bool editing = false;
 bool menuOpen = false;
 bool cheatsOpen = false;
-bool confirmMaximum = false;
+int confirmAction = 0;
 bool quitPrompt = false;
 int selected = 0;
 std::array<float, 4> hudBounds{};
@@ -243,8 +243,23 @@ void cheat(const char* name, int flag, float scale) {
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(.02f, .08f, .10f, 1.f));
   }
   const std::string value = std::string(name) + (on ? text(": on", " : activé") : text(": off", " : désactivé"));
-  if (ImGui::Button(value.c_str(), ImVec2(-FLT_MIN, 52 * scale))) fhCheatsSet(fhCheatsGet() ^ flag);
+  if (ImGui::Button(value.c_str(), ImVec2(-FLT_MIN, 48 * scale))) fhCheatsSet(fhCheatsGet() ^ flag);
   if (on) ImGui::PopStyleColor(3);
+  ImGui::PopID();
+}
+void oneShot(const char* name, int action, float width, float scale) {
+  const bool armed = confirmAction == action;
+  ImGui::PushID(action);
+  if (armed) {
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(1.f, .71f, .28f, 1.f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1.f, .71f, .28f, 1.f));
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(.10f, .07f, .02f, 1.f));
+  }
+  if (ImGui::Button(armed ? text("Confirm: no undo", "Confirmer (définitif)") : name, ImVec2(width, 48 * scale))) {
+    if (armed) fhCheatsRequest(action);
+    confirmAction = armed ? 0 : action;
+  }
+  if (armed) ImGui::PopStyleColor(3);
   ImGui::PopID();
 }
 void percentage(const char* label, float& value, float low, float high) {
@@ -527,17 +542,14 @@ extern "C" void fhTouchDraw(void) {
       cheat(text("Infinite magic", "Magie infinie"), FH_CHEAT_MAGIC, scale);
       cheat(text("Unlimited items", "Objets illimités"), FH_CHEAT_ITEMS, scale);
       ImGui::PushTextWrapPos(0.f);
-      ImGui::TextDisabled("%s", text("Items: bomb spores, fireflies, Tricky food, fuel cells, moon seeds and scarabs. You need at least one.",
-                                     "Objets : graines-bombes, lucioles, nourriture de Tricky, cellules d'énergie, graines de lune et scarabées. Il faut en avoir au moins un."));
+      ImGui::TextDisabled("%s", text("Items: consumables and scarabs. You need at least one.",
+                                     "Objets : consommables et scarabées. Il faut en avoir au moins un."));
       ImGui::PopTextWrapPos();
       const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2.f;
-      const char* maximum = confirmMaximum ? text("Confirm: no undo", "Confirmer (définitif)") : text("Max everything", "Tout au max");
-      if (ImGui::Button(maximum, ImVec2(half, 44 * scale))) {
-        if (confirmMaximum) fhCheatsRequestMaximum();
-        confirmMaximum = !confirmMaximum;
-      }
+      oneShot(text("Max everything", "Tout au max"), FH_CHEAT_FILL, half, scale);
       ImGui::SameLine();
-      if (ImGui::Button(text("Settings", "Réglages"), ImVec2(half, 44 * scale))) cheatsOpen = false;
+      oneShot(text("Unlock everything", "Tout débloquer"), FH_CHEAT_UNLOCK, half, scale);
+      if (ImGui::Button(text("Settings", "Réglages"), ImVec2(-FLT_MIN, 44 * scale))) cheatsOpen = false;
     }
     ImGui::EndChild();
     footer(scale);
@@ -559,7 +571,7 @@ extern "C" void fhTouchDraw(void) {
       ImGui::SameLine();
       if (ImGui::Button(text("Cheats", "Triches"), ImVec2(half, 52 * scale))) {
         cheatsOpen = true;
-        confirmMaximum = false;
+        confirmAction = 0;
       }
       percentage(text("Opacity", "Opacité"), opacity, .1f, 1.f);
       percentage(text("Left stick sensitivity", "Sensibilité du joystick gauche"), sensitivity, .5f, 2.f);

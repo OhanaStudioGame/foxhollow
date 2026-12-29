@@ -15484,6 +15484,39 @@ static void playerRaiseItem(int gameBit, int target) {
     }
 }
 
+static void playerUnlockEverything(GameObject* obj) {
+    static const s16 staff[] = {
+        GAMEBIT_STAFF_ABILITY_FIRE_BLASTER,  GAMEBIT_STAFF_ABILITY_FREEZE_BLAST,
+        GAMEBIT_STAFF_ABILITY_SHARPCLAW_DISGUISE, GAMEBIT_STAFF_ABILITY_GROUND_QUAKE,
+        GAMEBIT_STAFF_ABILITY_SUPER_QUAKE,   GAMEBIT_STAFF_ABILITY_OPEN_PORTAL,
+        GAMEBIT_STAFF_ABILITY_STAFF_BOOSTER, GAMEBIT_ITEM_Magic_Got,
+    };
+    static const s16 unlocks[] = {
+        GAMEBIT_ITEM_50ScarabBag_Got,    GAMEBIT_ITEM_100ScarabBag_Got, GAMEBIT_ITEM_200ScarabBag_Got,
+        GAMEBIT_ITEM_BafomdadHolder_Got, GAMEBIT_ITEM_FireflyLantern_Got, GAMEBIT_ITEM_Viewfinder_Got,
+        GAMEBIT_ITEM_TrickyCall_Got,     GAMEBIT_ITEM_TrickyStayFind_Got, GAMEBIT_ITEM_TrickyFlame_Got,
+        GAMEBIT_ITEM_TrickyBall_Bought,  GAMEBIT_ITEM_MapVFP_Got,       GAMEBIT_ITEM_MapDIM_Got,
+        GAMEBIT_ITEM_MapNW_Got,          GAMEBIT_ITEM_MapCF_Got,        GAMEBIT_ITEM_MapLV_Got,
+        GAMEBIT_ITEM_MapSH_Got,          GAMEBIT_ITEM_MapDR_Got,        GAMEBIT_ITEM_MapWM_Got,
+        GAMEBIT_ITEM_MapOFP_Got,         GAMEBIT_ITEM_MapWC_Got,        GAMEBIT_ITEM_MapCC_Got,
+        GAMEBIT_ITEM_MapMMP_Got,
+    };
+    PlayerStatus* status = ((PlayerState*)obj->extra)->playerStatus;
+    u32 i;
+    if (mainGetBit(GAMEBIT_ITEM_Staff_Got)) {
+        for (i = 0; i < sizeof(staff) / sizeof(staff[0]); i++) {
+            playerRaiseItem(staff[i], 1);
+        }
+    }
+    for (i = 0; i < sizeof(unlocks) / sizeof(unlocks[0]); i++) {
+        playerRaiseItem(unlocks[i], 1);
+    }
+    if (status->healCountMax < 10) {
+        status->healCountMax = 10;
+    }
+    playerAddMoney(obj, 200);
+}
+
 static void playerFillEverything(GameObject* obj) {
     PlayerStatus* status = ((PlayerState*)obj->extra)->playerStatus;
     if (status->maxHealth < 28) {
@@ -15529,7 +15562,11 @@ void playerUpdate(GameObject* obj) {
 
     if (inner->playerStatus->health > 0) {
         PlayerStatus* status = inner->playerStatus;
-        if (fhCheatsTakeMaximum()) {
+        int request = fhCheatsTakeRequest();
+        if (request & FH_CHEAT_UNLOCK) {
+            playerUnlockEverything(obj);
+        }
+        if (request & FH_CHEAT_FILL) {
             playerFillEverything(obj);
         }
         status->health = fhCheatsRefill(FH_CHEAT_HEALTH, status->health, status->maxHealth);
