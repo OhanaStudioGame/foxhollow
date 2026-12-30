@@ -10,6 +10,8 @@
 namespace {
 constexpr int firstExtra = FH_PAD_JUMP;
 constexpr int triggerThreshold = 12000;
+constexpr int leftTrigger = static_cast<int>(FH_PAD_TRIGGER) + static_cast<int>(SDL_GAMEPAD_AXIS_LEFT_TRIGGER);
+constexpr int rightTrigger = static_cast<int>(FH_PAD_TRIGGER) + static_cast<int>(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
 constexpr int stickThreshold = 12000;
 constexpr std::array<PADButton, firstExtra> gameButtons{PAD_BUTTON_A, PAD_BUTTON_B, PAD_BUTTON_X, PAD_BUTTON_Y,
                                                         PAD_TRIGGER_Z, PAD_BUTTON_START, PAD_TRIGGER_L, PAD_TRIGGER_R};
@@ -30,8 +32,8 @@ bool triggerAllowed(int action) { return action >= FH_PAD_L; }
 bool validCode(int action, int code) {
   if (code == FH_PAD_NONE || (code == FH_PAD_DEFAULT && action < firstExtra)) return true;
   if (code >= 0 && code < SDL_GAMEPAD_BUTTON_COUNT) return true;
-  return triggerAllowed(action) && (code == FH_PAD_TRIGGER + SDL_GAMEPAD_AXIS_LEFT_TRIGGER ||
-                                    code == FH_PAD_TRIGGER + SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
+  return triggerAllowed(action) && (code == leftTrigger ||
+                                    code == rightTrigger);
 }
 bool down(int code) {
   if (current == nullptr || code < 0) return false;
@@ -42,15 +44,15 @@ bool down(int code) {
 int firstDown() {
   for (int button = 0; button < SDL_GAMEPAD_BUTTON_COUNT; ++button)
     if (down(button)) return button;
-  for (int axis : {SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER})
-    if (down(FH_PAD_TRIGGER + axis)) return FH_PAD_TRIGGER + axis;
+  for (int code : {leftTrigger, rightTrigger})
+    if (down(code)) return code;
   return FH_PAD_NONE;
 }
 int resolved(int action) {
   const int code = bindings[static_cast<size_t>(action)];
   if (code != FH_PAD_DEFAULT) return code;
   if (action == FH_PAD_L || action == FH_PAD_R)
-    return FH_PAD_TRIGGER + (action == FH_PAD_L ? SDL_GAMEPAD_AXIS_LEFT_TRIGGER : SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
+    return action == FH_PAD_L ? leftTrigger : rightTrigger;
   u32 count = 0;
   const auto* mappings = PADGetButtonMappings(PAD_CHAN0, &count);
   for (u32 i = 0; mappings != nullptr && i < count; ++i)
@@ -85,8 +87,8 @@ const char* faceLabel(SDL_GamepadButton button) {
 std::string describe(int code) {
   switch (code) {
   case FH_PAD_NONE: return "-";
-  case FH_PAD_TRIGGER + SDL_GAMEPAD_AXIS_LEFT_TRIGGER: return "L2";
-  case FH_PAD_TRIGGER + SDL_GAMEPAD_AXIS_RIGHT_TRIGGER: return "R2";
+  case leftTrigger: return "L2";
+  case rightTrigger: return "R2";
   case SDL_GAMEPAD_BUTTON_BACK: return "Select";
   case SDL_GAMEPAD_BUTTON_GUIDE: return "Home";
   case SDL_GAMEPAD_BUTTON_START: return "Start";
@@ -124,7 +126,7 @@ extern "C" void fhPadApply(void) {
       const s32 axis = code >= FH_PAD_TRIGGER ? code - FH_PAD_TRIGGER : static_cast<s32>(SDL_GAMEPAD_AXIS_INVALID);
       const s32 fallback = native ? code : static_cast<s32>(SDL_GAMEPAD_BUTTON_INVALID);
       PADSetAxisMapping(PAD_CHAN0, PADAxisMapping{{axis, AXIS_SIGN_POSITIVE}, fallback,
-                                                  action == FH_PAD_L ? PAD_AXIS_TRIGGER_L : PAD_AXIS_TRIGGER_R});
+                                                  static_cast<PADAxis>(action == FH_PAD_L ? PAD_AXIS_TRIGGER_L : PAD_AXIS_TRIGGER_R)});
     }
   }
 }

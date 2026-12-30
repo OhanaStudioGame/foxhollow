@@ -72,11 +72,11 @@ int main() {
   fhPadUpdate();
   axes[SDL_GAMEPAD_AXIS_RIGHT_TRIGGER] = 32767;
   fhPadUpdate();
-  assert(fhPadStored(FH_PAD_JUMP) == FH_PAD_TRIGGER + (int)SDL_GAMEPAD_AXIS_RIGHT_TRIGGER && fhPadStored(FH_PAD_R) == 9);
+  assert(fhPadStored(FH_PAD_JUMP) == (int)FH_PAD_TRIGGER + (int)SDL_GAMEPAD_AXIS_RIGHT_TRIGGER && fhPadStored(FH_PAD_R) == 9);
   assert(native(PAD_TRIGGER_R) == 9 && lastAxis.nativeButton == 9 && lastAxis.padAxis == PAD_AXIS_TRIGGER_R);
   fhPadUpdate();
   assert(fhPadTakePressed() == 0);
-  fhPadStore(FH_PAD_A, FH_PAD_TRIGGER + (int)SDL_GAMEPAD_AXIS_LEFT_TRIGGER);
+  fhPadStore(FH_PAD_A, (int)FH_PAD_TRIGGER + (int)SDL_GAMEPAD_AXIS_LEFT_TRIGGER);
   fhPadStore(FH_PAD_MENU, 500);
   assert(fhPadStored(FH_PAD_A) == 1 && fhPadStored(FH_PAD_MENU) == SDL_GAMEPAD_BUTTON_BACK);
   fhPadReset();
