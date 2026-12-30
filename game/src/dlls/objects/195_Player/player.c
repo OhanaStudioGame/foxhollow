@@ -15626,6 +15626,7 @@ typedef struct PlayerArrival {
     int zone;
     int attempts;
     int frames;
+    int shifted;
     FhZonePoint target;
     FhZonePoint origin;
 } PlayerArrival;
@@ -15678,6 +15679,50 @@ static void playerDepart(int warp, const FhZonePoint* point) {
     warpToPoint(point->x, point->y, point->z, point->layer, point->angle, point->env);
 }
 
+static int playerOpenGroundAt(GameObject* obj, f32 x, f32 y, f32 z, f32 tolerance, f32* height) {
+    TrackGroundHit** hits;
+    if (trackGetHeight(obj, x, y, z, &hits, 0, 0) <= 0) {
+        return 0;
+    }
+    *height = hits[0]->height;
+    return (s8)hits[0]->surfaceType != 0xE && hits[0]->normalY > 0.7f && fabsf(hits[0]->height - y) < tolerance;
+}
+
+static int playerFindOpenGround(GameObject* obj, const Vec3f* base, Vec3f* found, int* angle) {
+    int pass;
+    int ring;
+    int turn;
+    int side;
+    for (pass = 0; pass < 2; pass++) {
+        const int circles = pass == 0 ? 2 : 1;
+        for (ring = 0; ring < 10; ring++) {
+            const f32 radius = 200.0f + 80.0f * (f32)ring;
+            for (turn = 0; turn < 16; turn++) {
+                const f32 way = 0.3926991f * (f32)((turn & 1) != 0 ? -((turn + 1) / 2) : turn / 2);
+                const f32 x = base->x + radius * cosf(way);
+                const f32 z = base->z + radius * sinf(way);
+                f32 ground;
+                f32 around;
+                int open = playerOpenGroundAt(obj, x, base->y, z, 150.0f, &ground);
+                for (side = 0; open && side < 8 * circles; side++) {
+                    const f32 distance = side < 8 ? 60.0f : 120.0f;
+                    const f32 bearing = 0.7853982f * (f32)side;
+                    open = playerOpenGroundAt(obj, x + distance * cosf(bearing), ground, z + distance * sinf(bearing),
+                                              side < 8 ? 35.0f : 60.0f, &around);
+                }
+                if (open) {
+                    found->x = x;
+                    found->y = ground + 1.0f;
+                    found->z = z;
+                    *angle = (s8)(int)(atan2f(-cosf(way), -sinf(way)) * 40.743665f);
+                    return 1;
+                }
+            }
+        }
+    }
+    return 0;
+}
+
 static int playerUpdateArrival(GameObject* obj) {
     PlayerArrival* arrival = &gPlayerArrival;
     TrackGroundHit** hits;
@@ -15715,6 +15760,19 @@ static int playerUpdateArrival(GameObject* obj) {
     obj->anim.velocityY = 0.0f;
     obj->anim.velocityZ = 0.0f;
     if (best < 1000000.0f) {
+        if (!arrival->shifted && fhProgressNearCave(position.x, position.z)) {
+            Vec3f open;
+            arrival->shifted = 1;
+            point = arrival->target;
+            if (playerFindOpenGround(obj, &position, &open, &point.angle)) {
+                point.x = open.x;
+                point.y = open.y;
+                point.z = open.z;
+                fhZonesVisit(arrival->zone, &point);
+                playerDepart(0, &point);
+                return 1;
+            }
+        }
         if (best > 5.0f) {
             playerPlaceAt(obj, &position);
         }
@@ -15763,13 +15821,15 @@ static void playerUpdateZones(GameObject* obj) {
         if (warp >= 0) {
             gPlayerArrival.zone = requested;
             gPlayerArrival.attempts = 0;
+            gPlayerArrival.shifted = 0;
             playerCapturePoint(obj, &gPlayerArrival.origin);
             playerDepart(warp, &point);
         }
         return;
     }
     zone = fhZonesFind(coordsToMapCell(obj->anim.localPosX, obj->anim.localPosZ));
-    if (!inner->flags3F0.b20 && inner->flags3F1.b01 && fhZonesStay(zone, timeDelta)) {
+    if (!inner->flags3F0.b20 && inner->flags3F1.b01 &&
+        !fhProgressNearCave(obj->anim.localPosX, obj->anim.localPosZ) && fhZonesStay(zone, timeDelta)) {
         FhZonePoint point;
         playerCapturePoint(obj, &point);
         fhZonesVisit(zone, &point);

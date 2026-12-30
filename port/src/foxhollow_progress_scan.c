@@ -72,6 +72,9 @@ enum { ARRIVE_LANDING = 1, ARRIVE_PASSAGE, ARRIVE_SAVE, ARRIVE_WARP, ARRIVE_CAVE
 
 static u8 sWarps[WARP_LIMIT * 16] __attribute__((aligned(32)));
 static int sWarpCount = -1;
+enum { CAVE_LIMIT = 32 };
+static f32 sCaves[CAVE_LIMIT][2];
+static int sCaveCount;
 
 static int mapAt(f32 x, f32 z, int layer) {
   const Bounds* bounds = (const Bounds*)gShaderMapRomBuffers[1];
@@ -168,6 +171,16 @@ static void findGroups(int map, const u8* data, size_t size) {
   }
 }
 
+int fhProgressNearCave(float x, float z) {
+  int i;
+  for (i = 0; i < sCaveCount; i++) {
+    if (hypotf(sCaves[i][0] - x, sCaves[i][1] - z) < 200.0f) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
 void fhProgressWakeZone(int warp, float x, float z, int layer) {
   unsigned int groups;
   int map, group;
@@ -217,6 +230,10 @@ static void findArrivals(int map, const u8* data, size_t size) {
     case 287:
       if (step >= 0x22) {
         arriveByWarp((s8)p[0x21], ARRIVE_CAVE, zone);
+        if (sCaveCount < CAVE_LIMIT) {
+          sCaves[sCaveCount][0] = x;
+          sCaves[sCaveCount++][1] = z;
+        }
       }
       break;
     case 294:
@@ -336,6 +353,7 @@ void fhProgressUpdate(int map, const float position[3], const float camera[3], f
   if (sNext < 0) {
     fhProgressReset();
     fhGroupsReset();
+    sCaveCount = 0;
     loadWarps();
     sNext = 0;
   }
