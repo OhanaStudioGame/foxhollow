@@ -15621,6 +15621,101 @@ static int playerUpdateQuickSave(GameObject* obj) {
     return notice == FH_NOTICE_LOADED;
 }
 
+typedef struct PlayerArrival {
+    int active;
+    int zone;
+    int attempts;
+    int frames;
+    FhZonePoint target;
+    FhZonePoint origin;
+} PlayerArrival;
+
+static PlayerArrival gPlayerArrival;
+
+static void playerCapturePoint(GameObject* obj, FhZonePoint* point) {
+    point->x = obj->anim.localPosX;
+    point->y = obj->anim.localPosY;
+    point->z = obj->anim.localPosZ;
+    point->layer = getCurMapLayer();
+    point->angle = (s8)(obj->anim.rotX >> 8);
+    memcpy(point->env, saveGameGetEnvState(), sizeof(point->env));
+}
+
+static void playerDepart(int warp, const FhZonePoint* point) {
+    unlockLevel(0, 0, 1);
+    if (warp > 0) {
+        gPlayerArrival.active = 0;
+        fhZonesHold(gPlayerArrival.zone);
+        warpToMap(warp, 1);
+        return;
+    }
+    gPlayerArrival.target = *point;
+    gPlayerArrival.frames = 0;
+    gPlayerArrival.active = 1;
+    warpToPoint(point->x, point->y, point->z, point->layer, point->angle, point->env);
+}
+
+static int playerUpdateArrival(GameObject* obj) {
+    PlayerArrival* arrival = &gPlayerArrival;
+    TrackGroundHit** hits;
+    FhZonePoint point;
+    Vec3f position;
+    f32 best = 1000000.0f;
+    int count;
+    int i;
+    if (!arrival->active) {
+        return 0;
+    }
+    if (warpIsLeaving()) {
+        return 1;
+    }
+    arrival->frames++;
+    if (fabsf(obj->anim.localPosX - arrival->target.x) > 100.0f ||
+        fabsf(obj->anim.localPosZ - arrival->target.z) > 100.0f) {
+        if (arrival->frames > 600) {
+            arrival->active = 0;
+        }
+        return 1;
+    }
+    position.x = arrival->target.x;
+    position.y = arrival->target.y;
+    position.z = arrival->target.z;
+    count = trackGetHeight(obj, position.x, position.y, position.z, &hits, 0, 0);
+    for (i = 0; i < count; i++) {
+        const f32 distance = fabsf(hits[i]->height - arrival->target.y);
+        if (hits[i]->normalY > 0.6f && distance < best) {
+            best = distance;
+            position.y = hits[i]->height + 1.0f;
+        }
+    }
+    obj->anim.velocityX = 0.0f;
+    obj->anim.velocityY = 0.0f;
+    obj->anim.velocityZ = 0.0f;
+    if (best < 1000000.0f) {
+        if (best > 5.0f) {
+            playerTeleport(obj, &position, NULL, 0);
+        }
+        arrival->active = 0;
+        fhZonesHold(arrival->zone);
+        return 1;
+    }
+    playerTeleport(obj, &position, NULL, 0);
+    if (arrival->frames > 40) {
+        arrival->attempts++;
+        if (arrival->attempts < fhZonesOptions(arrival->zone)) {
+            const int warp = fhZonesNext(arrival->zone, &point);
+            playerDepart(warp, &point);
+        } else {
+            arrival->active = 0;
+            fhQuickNotice(FH_NOTICE_REFUSED);
+            unlockLevel(0, 0, 1);
+            warpToPoint(arrival->origin.x, arrival->origin.y, arrival->origin.z, arrival->origin.layer,
+                        arrival->origin.angle, arrival->origin.env);
+        }
+    }
+    return 1;
+}
+
 static void playerUpdateZones(GameObject* obj) {
     PlayerState* inner = obj->extra;
     const int requested = fhZonesTake();
@@ -15633,7 +15728,7 @@ static void playerUpdateZones(GameObject* obj) {
         }
     }
     fhZonesTrack(gSaveGameCurrentSlot, unlocked);
-    if (!playerIsFree(obj)) {
+    if (playerUpdateArrival(obj) || !playerIsFree(obj)) {
         return;
     }
     if (inner->characterId == 0) {
@@ -15641,24 +15736,19 @@ static void playerUpdateZones(GameObject* obj) {
     }
     if (requested >= 0) {
         FhZonePoint point;
-        if (fhZonesWarp(requested) != 0) {
-            unlockLevel(0, 0, 1);
-            warpToMap(fhZonesWarp(requested), 1);
-        } else if (fhZonesPoint(requested, &point)) {
-            unlockLevel(0, 0, 1);
-            warpToPoint(point.x, point.y, point.z, point.layer, point.angle, point.env);
+        const int warp = fhZonesChoose(requested, &point);
+        if (warp >= 0) {
+            gPlayerArrival.zone = requested;
+            gPlayerArrival.attempts = 0;
+            playerCapturePoint(obj, &gPlayerArrival.origin);
+            playerDepart(warp, &point);
         }
         return;
     }
     zone = fhZonesFind(coordsToMapCell(obj->anim.localPosX, obj->anim.localPosZ));
     if (!inner->flags3F0.b20 && inner->flags3F1.b01 && fhZonesStay(zone, timeDelta)) {
         FhZonePoint point;
-        point.x = obj->anim.localPosX;
-        point.y = obj->anim.localPosY;
-        point.z = obj->anim.localPosZ;
-        point.layer = getCurMapLayer();
-        point.angle = (s8)(obj->anim.rotX >> 8);
-        memcpy(point.env, saveGameGetEnvState(), sizeof(point.env));
+        playerCapturePoint(obj, &point);
         fhZonesVisit(zone, &point);
     }
 }

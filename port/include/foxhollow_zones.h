@@ -27,7 +27,10 @@ void fhZonesSetArrival(int zone, int score, const FhZonePoint* point);
 int fhZonesAvailable(int zone);
 void fhZonesRequest(int zone);
 int fhZonesTake(void);
-int fhZonesPoint(int zone, FhZonePoint* point);
+int fhZonesOptions(int zone);
+int fhZonesChoose(int zone, FhZonePoint* point);
+int fhZonesNext(int zone, FhZonePoint* point);
+void fhZonesHold(int zone);
 
 #ifdef __cplusplus
 }

@@ -416,6 +416,11 @@ void loadNextMap(void)
     }
 }
 
+int warpIsLeaving(void)
+{
+    return (s8)gWarpRequested != 0;
+}
+
 int warpIsPending(void)
 {
     return (s8)gWarpRequested != 0 || gWarpToPoint != 0;

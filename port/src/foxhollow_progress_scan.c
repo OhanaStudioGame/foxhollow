@@ -67,7 +67,7 @@ typedef struct Bounds {
   s8 originX, originZ;
 } Bounds;
 
-enum { ARRIVE_LANDING = 1, ARRIVE_PASSAGE, ARRIVE_SAVE, ARRIVE_WARP, ARRIVE_MARK, ARRIVE_ITEM, WARP_LIMIT = 128 };
+enum { ARRIVE_LANDING = 1, ARRIVE_PASSAGE, ARRIVE_SAVE, ARRIVE_WARP, ARRIVE_CAVE, ARRIVE_MARK, ARRIVE_ITEM, WARP_LIMIT = 128 };
 
 static u8 sWarps[WARP_LIMIT * 16] __attribute__((aligned(32)));
 static int sWarpCount = -1;
@@ -180,7 +180,7 @@ static void findArrivals(int map, const u8* data, size_t size) {
       break;
     case 287:
       if (step >= 0x22) {
-        arriveByWarp((s8)p[0x21], ARRIVE_PASSAGE, zone);
+        arriveByWarp((s8)p[0x21], ARRIVE_CAVE, zone);
       }
       break;
     case 294:

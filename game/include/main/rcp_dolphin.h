@@ -47,6 +47,7 @@ void setMotionBlur(u8 enabled, f32 amount);
 void warpToMap(int idx, s8 transType);
 void warpToPoint(f32 x, f32 y, f32 z, int layer, int angle, const void* environment);
 int warpIsPending(void);
+int warpIsLeaving(void);
 void textureSetAnimationFrameStep(Texture* texture, u16 frameStep);
 void textureSelectAnimationFramePair(void* context, Texture* texture, Texture* forcedTexture, int flags, int packed,
                                      int unused0, int unused1);

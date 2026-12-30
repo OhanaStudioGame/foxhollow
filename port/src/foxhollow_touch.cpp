@@ -909,8 +909,8 @@ extern "C" void fhTouchDraw(void) {
     if (ImGui::BeginChild("Zone fields", ImVec2(0, -(saveFailed ? 90 : 60) * scale), ImGuiChildFlags_NavFlattened)) {
       const float third = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 2) / 3.f;
       ImGui::PushTextWrapPos(0.f);
-      ImGui::TextDisabled("%s", text("Tap a zone twice to leave. Make a quick save first.",
-                                     "Touche une zone deux fois pour partir. Fais une sauvegarde rapide avant."));
+      ImGui::TextDisabled("%s", text("Quick save first. Bad spot? Pick the same zone again.",
+                                     "Mal arrivé ? Choisis encore la même zone pour un autre endroit."));
       ImGui::PopTextWrapPos();
       for (int zone = 0; zone < FH_ZONE_COUNT; ++zone) {
         const bool armed = confirmZone == zone;
@@ -922,7 +922,7 @@ extern "C" void fhTouchDraw(void) {
           ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1.f, .71f, .28f, 1.f));
           ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(.10f, .07f, .02f, 1.f));
         }
-        if (ImGui::Button(armed ? text("Go!", "C'est parti !") : fhZonesName(zone), ImVec2(third, 44 * scale))) {
+        if (ImGui::Button(armed ? text("Go!", "C'est parti !") : fhZonesName(zone), ImVec2(third, 40 * scale))) {
           if (armed) {
             fhZonesRequest(zone);
             saveAndClose();
@@ -934,8 +934,9 @@ extern "C" void fhTouchDraw(void) {
         ImGui::PopID();
       }
       ImGui::SameLine();
-      if (ImGui::Button(text("Back to fun", "Retour"), ImVec2(third, 44 * scale))) page = Page::Fun;
-      fun(text("Open every zone", "Débloquer toutes les zones"), FH_FUN_ZONES, -FLT_MIN, scale);
+      if (ImGui::Button(text("Back to fun", "Retour"), ImVec2(third, 40 * scale))) page = Page::Fun;
+      const bool every = (fhFunGet() & FH_FUN_ZONES) != 0;
+      if (onOff(text("Open every zone", "Débloquer toutes les zones"), every, -FLT_MIN, scale)) setFun(fhFunGet() ^ FH_FUN_ZONES);
     }
     ImGui::EndChild();
     footer(scale);
