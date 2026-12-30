@@ -15579,13 +15579,15 @@ static int playerIsFree(GameObject* obj) {
            !inner->flags3F0.b40 && !warpIsPending();
 }
 
-static void playerSuperJump(GameObject* obj) {
+static int playerCanLeap(GameObject* obj) {
     PlayerState* inner = obj->extra;
-    if ((fhFunGet() & FH_FUN_JUMP) == 0 || !playerIsInNormalControl(obj) || inner->flags3F0.b20 ||
-        inner->heldObj != NULL || inner->focusObject != NULL || inner->curAnimId == 0x44 || getCurSeqNo() != 0 ||
-        (obj->objectFlags & OBJECT_OBJFLAG_PARENT_SLACK) != 0 || inner->flags3F0.b02 || warpIsPending()) {
-        return;
-    }
+    return playerIsInNormalControl(obj) && inner->heldObj == NULL && inner->focusObject == NULL &&
+           inner->curAnimId != 0x44 && getCurSeqNo() == 0 && (obj->objectFlags & OBJECT_OBJFLAG_PARENT_SLACK) == 0 &&
+           !inner->flags3F0.b02 && !warpIsPending();
+}
+
+static void playerLeap(GameObject* obj, f32 velocity) {
+    PlayerState* inner = obj->extra;
     if (inner->baddie.controlMode != 2) {
         (*gPlayerInterface)->setState(obj, (void*)inner, 2);
         inner->baddie.stateExitFn = (BaddieStateExitFn)playerStagedRestoreDefaultControl;
@@ -15597,8 +15599,114 @@ static void playerSuperJump(GameObject* obj) {
         inner->baddie.animSpeedC = 0.0f;
     }
     inner->baddie.moveSpeed = 0.0075f;
-    obj->anim.velocityY = 4.0f;
+    obj->anim.velocityY = velocity;
     gPlayerSuperJump = 1;
+}
+
+static void playerSuperJump(GameObject* obj) {
+    PlayerState* inner = obj->extra;
+    if ((fhFunGet() & FH_FUN_JUMP) != 0 && !inner->flags3F0.b20 && playerCanLeap(obj)) {
+        playerLeap(obj, 4.0f);
+    }
+}
+
+static void playerPlaceAt(GameObject* obj, const Vec3f* position);
+
+static f32 gPlayerFlightCeiling;
+
+static void playerToggleFlight(GameObject* obj) {
+    TrackGroundHit** hits;
+    if (fhFunFlying()) {
+        const int count = trackGetHeight(obj, obj->anim.localPosX, obj->anim.localPosY, obj->anim.localPosZ, &hits, 0, 0);
+        int i;
+        for (i = 0; i < count; i++) {
+            if (hits[i]->normalY > 0.6f && hits[i]->height < obj->anim.localPosY + 5.0f) {
+                fhFunSetFlying(0);
+                return;
+            }
+        }
+        fhQuickNotice(FH_NOTICE_NO_GROUND);
+        return;
+    }
+    if ((fhFunGet() & FH_FUN_FLY) == 0) {
+        return;
+    }
+    if (obj->anim.parent != NULL || ((PlayerState*)obj->extra)->characterId > 1 || !playerCanLeap(obj)) {
+        fhQuickNotice(FH_NOTICE_REFUSED);
+        return;
+    }
+    playerLeap(obj, 0.0f);
+    gPlayerFlightCeiling = obj->anim.localPosY + 2500.0f;
+    fhFunSetFlying(1);
+}
+
+static f32 playerFlightAxis(int value) {
+    const f32 amount = fabsf((f32)value) <= 8.0f ? 0.0f : (f32)value / 72.0f;
+    return amount < -1.0f ? -1.0f : amount > 1.0f ? 1.0f : amount;
+}
+
+static int playerUpdateFlight(GameObject* obj) {
+    PlayerState* inner = obj->extra;
+    const u32 held = getNewInputs(0);
+    const f32 sideways = playerFlightAxis(padGetStickX(0));
+    const f32 ahead = playerFlightAxis(padGetStickY(0));
+    const f32 climb = (f32)((held & PAD_BUTTON_A) != 0) - (f32)((held & PAD_BUTTON_B) != 0);
+    const f32 yaw = (f32)Camera_GetCurrent()->yaw * 9.58738e-5f;
+    f32 moveX = -sinf(yaw) * ahead - cosf(yaw) * sideways;
+    f32 moveZ = cosf(yaw) * ahead - sinf(yaw) * sideways;
+    const f32 length = sqrtf(moveX * moveX + moveZ * moveZ);
+    TrackGroundHit** hits;
+    ObjAnimEventList events;
+    Vec3f position;
+    int count;
+    int i;
+    if (!fhFunFlying()) {
+        return 0;
+    }
+    if ((fhFunGet() & FH_FUN_FLY) == 0 || !playerCanLeap(obj) || obj->anim.parent != NULL) {
+        fhFunSetFlying(0);
+        return 0;
+    }
+    if (length > 1.0f) {
+        moveX /= length;
+        moveZ /= length;
+    }
+    position.x = obj->anim.localPosX + moveX * 8.0f * timeDelta;
+    position.y = obj->anim.localPosY + climb * 5.0f * timeDelta;
+    position.z = obj->anim.localPosZ + moveZ * 8.0f * timeDelta;
+    if (isInBounds(position.x, position.z) != 1) {
+        position.x = obj->anim.localPosX;
+        position.z = obj->anim.localPosZ;
+    }
+    if (position.y > gPlayerFlightCeiling) {
+        position.y = gPlayerFlightCeiling;
+    }
+    count = trackGetHeight(obj, position.x, position.y, position.z, &hits, 0, 0);
+    for (i = 0; i < count; i++) {
+        if (hits[i]->height <= position.y + 40.0f) {
+            if (position.y < hits[i]->height + 8.0f) {
+                position.y = hits[i]->height + 8.0f;
+            }
+            break;
+        }
+    }
+    if (length > 0.1f) {
+        inner->targetYaw = (s16)getAngle(-moveX, -moveZ);
+        obj->anim.rotX = inner->targetYaw;
+    }
+    obj->anim.velocityX = 0.0f;
+    obj->anim.velocityY = 0.0f;
+    obj->anim.velocityZ = 0.0f;
+    inner->baddie.cameraYaw = Camera_GetCurrent()->yaw;
+    inner->prevWorldPosY = position.y;
+    if (obj->anim.currentMoveProgress < 0.45f) {
+        memset(&events, 0, sizeof(events));
+        ObjAnim_AdvanceCurrentMove(obj, 0.02f, timeDelta, &events);
+    }
+    playerPlaceAt(obj, &position);
+    inner->flags360 &= ~PLAYER_FLAG_TELEPORTED;
+    buttonDisable(0, PAD_BUTTON_A | PAD_BUTTON_B | PAD_BUTTON_X);
+    return 1;
 }
 
 static int playerUpdateQuickSave(GameObject* obj) {
@@ -15611,7 +15719,8 @@ static int playerUpdateQuickSave(GameObject* obj) {
         return 0;
     }
     if (action == FH_QUICK_SAVE) {
-        if (playerIsFree(obj) && inner->flags3F1.b01 && !inner->flags3F0.b20) {
+        if (playerIsFree(obj) && inner->flags3F1.b01 && !inner->flags3F0.b20 && !fhFunFlying()) {
+            fhQuickSetMap(coordsToMapCell(obj->anim.localPosX, obj->anim.localPosZ));
             notice = saveGame_quickSave(&obj->anim.localPosX, obj->anim.rotX, getCurMapLayer());
         }
     } else if (getCurSeqNo() == 0 && !warpIsPending()) {
@@ -15661,6 +15770,7 @@ static void playerPlaceAt(GameObject* obj, const Vec3f* position) {
 }
 
 static void playerDepart(int warp, const FhZonePoint* point) {
+    fhFunSetFlying(0);
     unlockLevel(0, 0, 1);
     if (warp > 0) {
         fhProgressWakeZone(warp, 0.0f, 0.0f, 0);
@@ -15723,6 +15833,43 @@ static int playerFindOpenGround(GameObject* obj, const Vec3f* base, Vec3f* found
     return 0;
 }
 
+static int playerFindSpotBeside(GameObject* obj, const Vec3f* base, Vec3f* found) {
+    static const f32 distances[] = {70.0f, 100.0f, 50.0f};
+    int ring;
+    int turn;
+    for (ring = 0; ring < 3; ring++) {
+        for (turn = 0; turn < 8; turn++) {
+            const f32 bearing = 0.7853982f * (f32)turn;
+            TrackGroundHit** hits;
+            TrackBBoxHit wall;
+            f32 from[3];
+            f32 to[3];
+            int count;
+            int i;
+            from[0] = base->x;
+            from[1] = base->y + 20.0f;
+            from[2] = base->z;
+            to[0] = base->x + (distances[ring] + 20.0f) * cosf(bearing);
+            to[1] = from[1];
+            to[2] = base->z + (distances[ring] + 20.0f) * sinf(bearing);
+            if (trackGetLineIntersect(from, to, 0.0f, 3, &wall, obj, 1, 3, 0xff, 0) != 0) {
+                continue;
+            }
+            found->x = base->x + distances[ring] * cosf(bearing);
+            found->z = base->z + distances[ring] * sinf(bearing);
+            count = trackGetHeight(obj, found->x, base->y, found->z, &hits, 0, 0);
+            for (i = 0; i < count; i++) {
+                if (fabsf(hits[i]->height - base->y) < 20.0f && hits[i]->normalY > 0.75f &&
+                    (s8)hits[i]->surfaceType != 0xE) {
+                    found->y = hits[i]->height + 1.0f;
+                    return 1;
+                }
+            }
+        }
+    }
+    return 0;
+}
+
 static int playerUpdateArrival(GameObject* obj) {
     PlayerArrival* arrival = &gPlayerArrival;
     TrackGroundHit** hits;
@@ -15760,6 +15907,18 @@ static int playerUpdateArrival(GameObject* obj) {
     obj->anim.velocityY = 0.0f;
     obj->anim.velocityZ = 0.0f;
     if (best < 1000000.0f) {
+        if (arrival->zone < 0) {
+            PlayerState* inner = obj->extra;
+            Vec3f beside;
+            if (playerFindSpotBeside(obj, &position, &beside)) {
+                inner->targetYaw = (s16)getAngle(beside.x - position.x, beside.z - position.z);
+                obj->anim.rotX = inner->targetYaw;
+                position = beside;
+            }
+            playerPlaceAt(obj, &position);
+            arrival->active = 0;
+            return 1;
+        }
         if (!arrival->shifted && fhProgressNearCave(position.x, position.z)) {
             Vec3f open;
             arrival->shifted = 1;
@@ -15800,6 +15959,7 @@ static int playerUpdateArrival(GameObject* obj) {
 static void playerUpdateZones(GameObject* obj) {
     PlayerState* inner = obj->extra;
     const int requested = fhZonesTake();
+    const int sought = fhProgressTakeSeek();
     int unlocked = 0;
     int zone;
     for (zone = 0; zone < FH_ZONE_COUNT; zone++) {
@@ -15809,10 +15969,27 @@ static void playerUpdateZones(GameObject* obj) {
         }
     }
     fhZonesTrack(gSaveGameCurrentSlot, unlocked);
-    if (playerUpdateArrival(obj) || !playerIsFree(obj)) {
+    if (playerUpdateArrival(obj)) {
         return;
     }
-    if (inner->characterId == 0) {
+    if (!playerIsFree(obj) || inner->characterId == 0) {
+        if (requested >= 0 || sought >= 0) {
+            fhQuickNotice(FH_NOTICE_REFUSED);
+        }
+        return;
+    }
+    if (sought >= 0) {
+        FhZonePoint point;
+        if (!fhProgressTarget(sought, coordsToMapCell(obj->anim.localPosX, obj->anim.localPosZ), obj->anim.localPosX,
+                              obj->anim.localPosZ, &point)) {
+            fhQuickNotice(FH_NOTICE_NOTHING_LEFT);
+            return;
+        }
+        gPlayerArrival.zone = -1;
+        gPlayerArrival.attempts = 0;
+        gPlayerArrival.shifted = 1;
+        playerCapturePoint(obj, &gPlayerArrival.origin);
+        playerDepart(0, &point);
         return;
     }
     if (requested >= 0) {
@@ -15828,7 +16005,7 @@ static void playerUpdateZones(GameObject* obj) {
         return;
     }
     zone = fhZonesFind(coordsToMapCell(obj->anim.localPosX, obj->anim.localPosZ));
-    if (!inner->flags3F0.b20 && inner->flags3F1.b01 &&
+    if (!fhFunFlying() && !inner->flags3F0.b20 && inner->flags3F1.b01 &&
         !fhProgressNearCave(obj->anim.localPosX, obj->anim.localPosZ) && fhZonesStay(zone, timeDelta)) {
         FhZonePoint point;
         playerCapturePoint(obj, &point);
@@ -15865,8 +16042,11 @@ void playerUpdate(GameObject* obj) {
         if (request & FH_CHEAT_FILL) {
             playerFillEverything(obj);
         }
-        if (request & FH_CHEAT_LEAP) {
+        if ((request & FH_CHEAT_LEAP) != 0 && !fhFunFlying()) {
             playerSuperJump(obj);
+        }
+        if (request & FH_CHEAT_FLY) {
+            playerToggleFlight(obj);
         }
         if (playerUpdateQuickSave(obj)) {
             return;
@@ -15882,6 +16062,11 @@ void playerUpdate(GameObject* obj) {
         }
         status->health = fhCheatsRefill(FH_CHEAT_HEALTH, status->health, status->maxHealth);
         status->magic = fhCheatsRefill(FH_CHEAT_MAGIC, status->magic, status->maxMagic);
+        if (playerUpdateFlight(obj)) {
+            return;
+        }
+    } else {
+        fhFunSetFlying(0);
     }
 
     if (inner->flags3F3.b08 != 0) {

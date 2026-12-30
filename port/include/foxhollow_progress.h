@@ -15,6 +15,9 @@ enum { FH_FIND_PLACED = 3, FH_FIND_OTHER = 14, FH_FIND_GROUPS = 15 };
 
 typedef struct FhFind {
   int category, group, map, offset, object, bit, gate, done;
+  int placed, layer, visited;
+  unsigned char acts[2];
+  float x, y, z;
 } FhFind;
 
 typedef struct FhRadar {
@@ -28,6 +31,12 @@ void fhProgressRefresh(int (*getBit)(int bit));
 void fhProgressSetReady(int ready);
 int fhProgressReady(void);
 int fhProgressItems(const FhFind** items);
+void fhProgressPlace(int map, int offset, float x, float y, float z, int layer, const unsigned char acts[2]);
+int fhProgressNext(int category, int map, float x, float z, int (*available)(const FhFind* item));
+void fhProgressSeek(int category);
+int fhProgressTakeSeek(void);
+struct FhZonePoint;
+int fhProgressTarget(int category, int map, float x, float z, struct FhZonePoint* point);
 void fhProgressCount(int category, int group, int* found, int* total);
 void fhProgressMissing(int category, int french, char* out, size_t capacity);
 int fhRadarEnabled(void);

@@ -17,7 +17,10 @@ final class SaveArchive {
     static final String CARD = "memorycard.raw";
     static final String AUTOSAVE = "autosave.bin";
     static final String BACKUP = "save-backup";
-    private static final String[] NAMES = {CARD, AUTOSAVE, "quicksave-0.bin", "quicksave-1.bin", "quicksave-2.bin"};
+    private static final String[] NAMES = {CARD, AUTOSAVE,
+        "quicksave-0.bin", "quicksave-0-2.bin", "quicksave-0-3.bin", "quicksave-0-4.bin",
+        "quicksave-1.bin", "quicksave-1-2.bin", "quicksave-1-3.bin", "quicksave-1-4.bin",
+        "quicksave-2.bin", "quicksave-2-2.bin", "quicksave-2-3.bin", "quicksave-2-4.bin"};
     private static final long LIMIT = 64L * 1024 * 1024;
 
     private SaveArchive() {}

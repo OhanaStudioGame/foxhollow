@@ -85,6 +85,33 @@ static void quick(void) {
   fhQuickRequest(FH_QUICK_SAVE);
   assert(fhQuickTick(1.5f) == FH_NOTICE_REFUSED && fhQuickTake() == FH_QUICK_NONE);
   assert(fhQuickTick(3.0f) == FH_NOTICE_NONE);
+  {
+    FhQuickInfo info;
+    char second[128];
+    fhQuickSetMap(29);
+    fhQuickSelect(1);
+    assert(!fhQuickExists() && fhQuickWrite(data, sizeof(data)));
+    fhQuickInit(directory);
+    fhQuickTrack(1);
+    fhQuickInfo(1, &info);
+    assert(info.exists && info.map == 29 && info.time > 1000000);
+    fhQuickInfo(0, &info);
+    assert(info.exists && info.map == -1);
+    fhQuickInfo(3, &info);
+    assert(!info.exists);
+    fhQuickSelect(1);
+    memset(read, 0, sizeof(read));
+    assert(fhQuickRead(read, sizeof(read)) && memcmp(read, data, sizeof(data)) == 0);
+    snprintf(second, sizeof(second), "%s/quicksave-1-2.bin", directory);
+    assert(truncate(second, 16 + (long)sizeof(data)) == 0);
+    fhQuickInit(directory);
+    fhQuickTrack(1);
+    fhQuickInfo(1, &info);
+    assert(info.exists && info.map == -1 && info.time > 1000000);
+    fhQuickSelect(1);
+    assert(fhQuickRead(read, sizeof(read)));
+    unlink(second);
+  }
   fhQuickTrack(7);
   assert(!fhQuickExists());
   unlink(path);

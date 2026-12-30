@@ -68,6 +68,7 @@ static FhFind sItems[ITEM_LIMIT];
 static int sItemCount;
 static int sKnownDone[KNOWN_COUNT];
 static int sReady;
+static int sSeek = -1;
 static int sRadarOn;
 static int sRadarValid;
 static FhRadar sRadar;
@@ -77,6 +78,7 @@ static int readS16(const unsigned char* p) { return (int16_t)(uint16_t)((p[0] <<
 void fhProgressReset(void) {
   sItemCount = 0;
   sReady = 0;
+  sSeek = -1;
   sRadarValid = 0;
   memset(sKnownDone, 0, sizeof(sKnownDone));
 }
@@ -99,7 +101,13 @@ void fhProgressParse(int map, int group, const unsigned char* data, size_t size,
   while (position + 0x18 <= size) {
     const unsigned char* p = data + position;
     const size_t step = (size_t)p[2] * 4;
-    FhFind item = {0, group, map, (int)position, readS16(p), 0, -1, 0};
+    FhFind item;
+    memset(&item, 0, sizeof(item));
+    item.group = group;
+    item.map = map;
+    item.offset = (int)position;
+    item.object = readS16(p);
+    item.gate = -1;
     if (step < 0x18 || position + step > size) {
       return;
     }
@@ -157,6 +165,63 @@ int fhProgressReady(void) { return sReady; }
 int fhProgressItems(const FhFind** items) {
   *items = sItems;
   return sItemCount;
+}
+
+void fhProgressPlace(int map, int offset, float x, float y, float z, int layer, const unsigned char acts[2]) {
+  int i;
+  for (i = 0; i < sItemCount; i++) {
+    FhFind* item = &sItems[i];
+    if (item->map == map && item->offset == offset) {
+      item->placed = 1;
+      item->x = x;
+      item->y = y;
+      item->z = z;
+      item->layer = layer;
+      item->acts[0] = acts[0];
+      item->acts[1] = acts[1];
+      return;
+    }
+  }
+}
+
+int fhProgressNext(int category, int map, float x, float z, int (*available)(const FhFind* item)) {
+  int pass, i;
+  for (pass = 0; pass < 2; pass++) {
+    int best = -1;
+    float nearest = 0.0f;
+    for (i = 0; i < sItemCount; i++) {
+      const FhFind* item = &sItems[i];
+      const float dx = item->x - x;
+      const float dz = item->z - z;
+      const float distance = dx * dx + dz * dz;
+      const int here = item->map == map;
+      if (item->category != category || !item->placed || item->done || item->visited || !available(item)) {
+        continue;
+      }
+      if (best < 0 || (here && (sItems[best].map != map || distance < nearest))) {
+        best = i;
+        nearest = distance;
+      }
+    }
+    if (best >= 0) {
+      sItems[best].visited = 1;
+      return best;
+    }
+    for (i = 0; i < sItemCount; i++) {
+      if (sItems[i].category == category) {
+        sItems[i].visited = 0;
+      }
+    }
+  }
+  return -1;
+}
+
+void fhProgressSeek(int category) { sSeek = category; }
+
+int fhProgressTakeSeek(void) {
+  const int category = sSeek;
+  sSeek = -1;
+  return category;
 }
 
 void fhProgressCount(int category, int group, int* found, int* total) {

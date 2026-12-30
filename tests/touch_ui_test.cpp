@@ -2,6 +2,7 @@
 #include "foxhollow_cheats.h"
 #include "foxhollow_zones.h"
 #include "foxhollow_progress.h"
+#include "foxhollow_photo.h"
 #include "foxhollow_quicksave.h"
 #include "foxhollow_settings.h"
 #include "comfort_stubs.h"
@@ -277,7 +278,18 @@ int main(int argc, char**) {
   assert(fhQuickTake() == FH_QUICK_NONE);
   click("Confirm load");
   assert(!fhTouchMenuOpen() && fhQuickTake() == FH_QUICK_LOAD);
+  click("Menu"); click("All saves");
+  assert(items.at("Back").Max.y < items.at("Cancel").Min.y);
+  click("Cancel");
   fhProgressSetReady(1);
+  click("Menu"); click("Progress"); click("To a cell");
+  assert(fhProgressTakeSeek() == -1);
+  click("Go!");
+  assert(!fhTouchMenuOpen() && fhProgressTakeSeek() == FH_FIND_CELL);
+  click("Menu"); click("Fun"); click("Giant"); click("Cancel");
+  assert(fhFunGetSize() == FH_SIZE_NORMAL);
+  click("Menu"); click("Fun"); click("Photo mode");
+  assert(!fhTouchMenuOpen() && fhPhotoTake());
   click("Menu"); click("Progress"); click("Item finder: off"); click("Save controls");
   fhRadarEnable(0); fhTouchInit(directory); frame(); frame();
   assert(fhRadarEnabled());

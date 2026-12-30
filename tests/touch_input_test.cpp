@@ -2,6 +2,7 @@
 #include "foxhollow_touch.h"
 #include "foxhollow_camera.h"
 #include "foxhollow_cheats.h"
+#include "foxhollow_photo.h"
 #include "comfort_stubs.h"
 #include <dolphin/pad.h>
 #include <cassert>
@@ -114,4 +115,24 @@ int main() {
   fhTouchUpdate(); assert(fhTouchMenuOpen());
   stubPadPressed = 1 << FH_PAD_MENU;
   fhTouchUpdate(); assert(!fhTouchMenuOpen());
+  fingers.clear(); fhTouchUpdate();
+  fhFunSet(FH_FUN_FLY);
+  fingers = {{17, .37f, .12f, 1}}; fhTouchUpdate(); assert(fhCheatsTakeRequest() == FH_CHEAT_FLY);
+  fingers.clear(); fhTouchUpdate();
+  const FhPhotoView view{{0, 0, 0}, 0, 0, 60};
+  const float focus[3] = {0, 0, 0};
+  fhPhotoBegin(&view, focus);
+  fingers = {{18, .16f, .64f, 1}, {19, .91f, .56f, 1}}; fhTouchUpdate();
+  assert(result.stickY > 50 && result.triggerRight == 255);
+  fingers.clear(); fhTouchUpdate(); assert(!active);
+  fingers = {{20, .70f, .10f, 1}}; fhTouchUpdate(); assert(fhPhotoHidden());
+  fingers.clear(); fhTouchUpdate(); assert(fhPhotoHidden());
+  fingers = {{21, .5f, .5f, 1}}; fhTouchUpdate();
+  fingers[0].x = .6f; fhTouchUpdate();
+  fingers.clear(); fhTouchUpdate(); assert(fhPhotoHidden());
+  fingers = {{22, .89f, .10f, 1}}; fhTouchUpdate(); assert(fhPhotoActive());
+  fingers.clear(); fhTouchUpdate(); assert(!fhPhotoHidden());
+  fingers = {{23, .89f, .10f, 1}}; fhTouchUpdate(); assert(!fhPhotoActive());
+  fingers.clear(); fhTouchUpdate();
+  fingers = {{24, .89f, .67f, 1}}; fhTouchUpdate(); assert(result.button == PAD_BUTTON_A);
 }

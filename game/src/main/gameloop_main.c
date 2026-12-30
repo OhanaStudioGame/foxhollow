@@ -1,4 +1,7 @@
 #include "foxhollow_cheats.h"
+#include "foxhollow_photo.h"
+#include "foxhollow_quicksave.h"
+#include <math.h>
 #include "main/dll/partfx_interface.h"
 #include "dolphin/os.h"
 #include "main/audio/stream.h"
@@ -626,8 +629,111 @@ static void doQueuedLoads(void)
     }
 }
 
+static void gameRenderScene(void)
+{
+    GameObject* player = Obj_GetPlayerObject();
+    f32 scale = 1.0f;
+
+    if (player != NULL)
+    {
+        scale = player->anim.rootMotionScale;
+        player->anim.rootMotionScale = scale * fhFunScale();
+    }
+    sceneRender(0, 0, 0, 0, 0, 0);
+    if (player != NULL)
+    {
+        player->anim.rootMotionScale = scale;
+    }
+}
+
+static f32 photoAxis(int value)
+{
+    const f32 amount = fabsf((f32)value) <= 8.0f ? 0.0f : (f32)value / 72.0f;
+    return amount < -1.0f ? -1.0f : amount > 1.0f ? 1.0f : amount;
+}
+
+static int gamePhotoUpdate(void)
+{
+    static u32 previous;
+    const u32 held = getNewInputs(0);
+    const u32 pressed = held & ~previous;
+    Camera* camera = Camera_GetCurrent();
+    Camera saved;
+    FhPhotoInput input;
+    FhPhotoView view;
+    f32 fov;
+
+    previous = held;
+    if (fhPhotoTake() && !fhPhotoActive())
+    {
+        GameObject* player = Obj_GetPlayerObject();
+        if (player == NULL || timeStop != 0 || hudHiddenFrameCount != 0 || screenBlankFrameCount != 0 ||
+            gGameLoopButtonObjectCount != 0 || getCurSeqNo() != 0 || getCurUiDll() != 1 || warpIsPending())
+        {
+            fhQuickNotice(FH_NOTICE_REFUSED);
+            return 0;
+        }
+        Camera_UpdateForObject(camera);
+        view.eye[0] = camera->worldX;
+        view.eye[1] = camera->worldY;
+        view.eye[2] = camera->worldZ;
+        view.yaw = (f32)camera->worldYaw * 9.58738e-5f;
+        view.pitch = (f32)camera->worldPitch * 9.58738e-5f;
+        view.fov = Camera_GetFovY();
+        fhPhotoBegin(&view, &player->anim.worldPosX);
+        stopRumble2();
+    }
+    if (!fhPhotoActive())
+    {
+        return 0;
+    }
+    if ((pressed & PAD_BUTTON_B) != 0)
+    {
+        fhPhotoLeave();
+        return 0;
+    }
+    if ((pressed & PAD_BUTTON_Y) != 0)
+    {
+        fhPhotoHide(!fhPhotoHidden());
+    }
+    input.moveX = photoAxis(padGetStickX(0));
+    input.moveY = photoAxis(padGetStickY(0));
+    input.turnX = photoAxis(padGetCX(0));
+    input.turnY = photoAxis(padGetCY(0));
+    input.rise = (f32)((held & PAD_TRIGGER_R) != 0) - (f32)((held & PAD_TRIGGER_L) != 0);
+    input.zoom = (f32)((held & PAD_BUTTON_UP) != 0) - (f32)((held & PAD_BUTTON_DOWN) != 0);
+    fhPhotoMove(&input, timeDelta / fhFunSpeed(), &view);
+
+    Obj_UpdateAllObjects(0xff);
+    trackIntersect();
+    saved = *camera;
+    fov = Camera_GetFovY();
+    camera->x = view.eye[0];
+    camera->y = view.eye[1];
+    camera->z = view.eye[2];
+    camera->yaw = (s16)(int)(view.yaw * 10430.378f);
+    camera->pitch = (s16)(int)(view.pitch * 10430.378f);
+    camera->roll = 0;
+    camera->parentObject = NULL;
+    camera->shakeOffsetY = 0.0f;
+    Camera_SetFovY(view.fov);
+    mapUpdateCameraPosByTransformSpace();
+    doPendingMapLoads();
+    Obj_ApplyPendingParentLinks();
+    resetSomeGxFlags();
+    gameRenderScene();
+    *camera = saved;
+    Camera_SetFovY(fov);
+    Camera_ApplyCurrentViewport(0);
+    return 1;
+}
+
 static void gameUpdate(void)
 {
+    if (gamePhotoUpdate())
+    {
+        return;
+    }
     Obj_GetPlayerObject();
     gGameLoopMusicRequestCount = 0;
     mainLoopDoGameText();
@@ -676,7 +782,7 @@ static void gameUpdate(void)
     resetSomeGxFlags();
     if (screenBlankFrameCount == 0)
     {
-        sceneRender(0, 0, 0, 0, 0, 0);
+        gameRenderScene();
         gScreensInterface->vtable->run(0);
         if (gGameLoopButtonObjectCount == 0)
         {

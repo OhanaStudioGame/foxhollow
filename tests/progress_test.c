@@ -20,6 +20,9 @@ static void object(int id, int field, int bit, int gateField, int gate) {
 static int code(int id) { return id == 1 ? 291 : id == 2 ? 280 : id == 3 ? 287 : -1; }
 static int getBit(int bit) { return bit == sSet[0] || bit == sSet[1] || bit == sSet[2]; }
 
+static int blocked = -1;
+static int available(const FhFind* item) { return item->bit != blocked; }
+
 int main(void) {
   const FhFind* items;
   int found, total;
@@ -66,5 +69,32 @@ int main(void) {
   assert(fhRadarGet() != NULL && fhRadarGet()->distance == 10.0f);
   fhRadarEnable(0);
   assert(fhRadarGet() == NULL);
+  {
+    const unsigned char acts[2] = {1, 2};
+    fhProgressReset();
+    memset(sData, 0, sizeof(sData));
+    sSize = 0;
+    object(1, 0x1E, 0x201, 0x20, -1);
+    object(1, 0x1E, 0x202, 0x20, -1);
+    object(1, 0x1E, 0x203, 0x20, -1);
+    fhProgressParse(7, 0, sData, sSize, code);
+    sSize = 0;
+    object(1, 0x1E, 0x204, 0x20, -1);
+    fhProgressParse(8, 1, sData, sSize, code);
+    assert(fhProgressNext(FH_FIND_CELL, 7, 0.0f, 0.0f, available) == -1);
+    fhProgressPlace(7, 0, 500.0f, 0.0f, 0.0f, 0, acts);
+    fhProgressPlace(7, 0x28, 100.0f, 0.0f, 0.0f, 0, acts);
+    fhProgressPlace(7, 0x50, 10.0f, 0.0f, 0.0f, 0, acts);
+    fhProgressPlace(8, 0, 1.0f, 0.0f, 0.0f, 0, acts);
+    blocked = 0x203;
+    assert(fhProgressNext(FH_FIND_BAFOM, 7, 0.0f, 0.0f, available) == -1);
+    assert(fhProgressNext(FH_FIND_CELL, 7, 0.0f, 0.0f, available) == 1);
+    assert(fhProgressNext(FH_FIND_CELL, 7, 0.0f, 0.0f, available) == 0);
+    assert(fhProgressNext(FH_FIND_CELL, 7, 0.0f, 0.0f, available) == 3);
+    assert(fhProgressNext(FH_FIND_CELL, 8, 0.0f, 0.0f, available) == 3);
+    assert(items[3].acts[1] == 2);
+    fhProgressSeek(FH_FIND_BAFOM);
+    assert(fhProgressTakeSeek() == FH_FIND_BAFOM && fhProgressTakeSeek() == -1);
+  }
   return 0;
 }

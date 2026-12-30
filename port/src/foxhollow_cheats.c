@@ -4,6 +4,8 @@ static int sFlags;
 static int sRequest;
 static int sFun;
 static int sClock;
+static int sSize;
+static int sFlying;
 static float sSpeed = 1.0f;
 
 void fhCheatsSet(int flags) { sFlags = flags & FH_CHEAT_ALL; }
@@ -18,7 +20,7 @@ int fhCheatsRefill(int flag, int current, int maximum) {
 
 int fhCheatsMoney(int amount) { return (sFlags & FH_CHEAT_ITEMS) != 0 && amount < 0 ? 0 : amount; }
 
-void fhCheatsRequest(int actions) { sRequest |= actions & (FH_CHEAT_FILL | FH_CHEAT_UNLOCK | FH_CHEAT_LEAP); }
+void fhCheatsRequest(int actions) { sRequest |= actions & (FH_CHEAT_FILL | FH_CHEAT_UNLOCK | FH_CHEAT_LEAP | FH_CHEAT_FLY); }
 
 int fhCheatsTakeRequest(void) {
   const int requested = sRequest;
@@ -58,7 +60,7 @@ int fhFunStrike(int damage, int hitPoints) {
   return (sFun & FH_FUN_STRIKE) != 0 && damage > 0 && damage < hitPoints ? hitPoints : damage;
 }
 
-float fhFunFall(float height) { return (sFun & FH_FUN_JUMP) != 0 && height > 0.0f ? 0.0f : height; }
+float fhFunFall(float height) { return (sFun & (FH_FUN_JUMP | FH_FUN_FLY)) != 0 && height > 0.0f ? 0.0f : height; }
 
 void fhFunCycleSpeed(void) {
   if ((sFun & FH_FUN_SPEED) != 0) {
@@ -71,6 +73,19 @@ float fhFunSpeed(void) { return sSpeed; }
 void fhFunSetClock(int clock) { sClock = clock >= 0 && clock < FH_CLOCK_COUNT ? clock : FH_CLOCK_NORMAL; }
 
 int fhFunGetClock(void) { return sClock; }
+
+void fhFunSetSize(int size) { sSize = size >= 0 && size < FH_SIZE_COUNT ? size : FH_SIZE_NORMAL; }
+
+int fhFunGetSize(void) { return sSize; }
+
+float fhFunScale(void) {
+  static const float scales[FH_SIZE_COUNT] = {1.0f, 0.5f, 1.6f, 2.5f};
+  return scales[sSize];
+}
+
+void fhFunSetFlying(int flying) { sFlying = flying != 0; }
+
+int fhFunFlying(void) { return sFlying; }
 
 float fhFunClock(float timeOfDay) {
   switch (sClock) {

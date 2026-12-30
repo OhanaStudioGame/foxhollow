@@ -6,8 +6,9 @@ extern "C" {
 #endif
 
 enum { FH_CHEAT_HEALTH = 1, FH_CHEAT_MAGIC = 2, FH_CHEAT_ITEMS = 4, FH_CHEAT_ALL = 7 };
-enum { FH_CHEAT_FILL = 1, FH_CHEAT_UNLOCK = 2, FH_CHEAT_LEAP = 4 };
-enum { FH_FUN_JUMP = 1, FH_FUN_RUN = 2, FH_FUN_STRIKE = 4, FH_FUN_SPEED = 8, FH_FUN_ZONES = 16, FH_FUN_ALL = 31 };
+enum { FH_CHEAT_FILL = 1, FH_CHEAT_UNLOCK = 2, FH_CHEAT_LEAP = 4, FH_CHEAT_FLY = 8 };
+enum { FH_FUN_JUMP = 1, FH_FUN_RUN = 2, FH_FUN_STRIKE = 4, FH_FUN_SPEED = 8, FH_FUN_ZONES = 16, FH_FUN_FLY = 32, FH_FUN_ALL = 63 };
+enum { FH_SIZE_NORMAL, FH_SIZE_MINI, FH_SIZE_BIG, FH_SIZE_GIANT, FH_SIZE_COUNT };
 enum { FH_CLOCK_NORMAL, FH_CLOCK_MORNING, FH_CLOCK_NOON, FH_CLOCK_NIGHT, FH_CLOCK_COUNT };
 
 void fhCheatsSet(int flags);
@@ -28,6 +29,11 @@ float fhFunSpeed(void);
 void fhFunSetClock(int clock);
 int fhFunGetClock(void);
 float fhFunClock(float timeOfDay);
+void fhFunSetSize(int size);
+int fhFunGetSize(void);
+float fhFunScale(void);
+void fhFunSetFlying(int flying);
+int fhFunFlying(void);
 
 #ifdef __cplusplus
 }

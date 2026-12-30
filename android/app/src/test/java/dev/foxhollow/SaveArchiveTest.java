@@ -45,6 +45,7 @@ public final class SaveArchiveTest {
         put(first, SaveArchive.CARD, card(1));
         put(first, SaveArchive.AUTOSAVE, new byte[] {1, 2, 3});
         put(first, "quicksave-0.bin", new byte[] {4, 5});
+        put(first, "quicksave-2-4.bin", new byte[] {6});
         put(second, SaveArchive.CARD, card(9));
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         SaveArchive.write(first, output);
@@ -52,6 +53,7 @@ public final class SaveArchiveTest {
         assertArrayEquals(card(1), read(second, SaveArchive.CARD));
         assertArrayEquals(new byte[] {1, 2, 3}, read(second, SaveArchive.AUTOSAVE));
         assertArrayEquals(new byte[] {4, 5}, read(second, "quicksave-0.bin"));
+        assertArrayEquals(new byte[] {6}, read(second, "quicksave-2-4.bin"));
         assertArrayEquals(card(9), read(new File(second, SaveArchive.BACKUP), SaveArchive.CARD));
     }
 

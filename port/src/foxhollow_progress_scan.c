@@ -95,25 +95,29 @@ static int mapAt(f32 x, f32 z, int layer) {
   return -1;
 }
 
-static void arrive(int map, int kind, f32 x, f32 y, f32 z, int layer, int angle) {
-  FhZonePoint point;
+static void basicEnvironment(FhZonePoint* point) {
   SaveGameEnvState environment;
-  const int rank = fhZonesRank(map);
-  if (rank < 0 || !isfinite(x) || !isfinite(z) || fabsf(x) > 1e6f || fabsf(z) > 1e6f || mapAt(x, z, layer) != map) {
-    return;
-  }
   memset(&environment, 0, sizeof(environment));
   environment.skyEnvfxActIds[0] = environment.skyEnvfxActIds[1] = -1;
   environment.cloudActionEnvfxActId = environment.sky2EnvfxActId = -1;
   environment.cloudEnvfxActIds[0] = environment.cloudEnvfxActIds[1] = environment.cloudEnvfxActIds[2] = -1;
   environment.cloudStationary[0] = environment.cloudStationary[1] = environment.cloudStationary[2] = -1;
   environment.envFlags = 9;
+  memcpy(point->env, &environment, sizeof(point->env));
+}
+
+static void arrive(int map, int kind, f32 x, f32 y, f32 z, int layer, int angle) {
+  FhZonePoint point;
+  const int rank = fhZonesRank(map);
+  if (rank < 0 || !isfinite(x) || !isfinite(z) || fabsf(x) > 1e6f || fabsf(z) > 1e6f || mapAt(x, z, layer) != map) {
+    return;
+  }
   point.x = x;
   point.y = y;
   point.z = z;
   point.layer = layer;
   point.angle = angle;
-  memcpy(point.env, &environment, sizeof(point.env));
+  basicEnvironment(&point);
   fhZonesSetArrival(fhZonesFind(map), rank * 10 + kind, &point);
 }
 
@@ -208,7 +212,7 @@ static void findArrivals(int map, const u8* data, size_t size) {
   const int layer = ((const s8*)gShaderMapRomBuffers[3])[map];
   const int zone = fhZonesFind(map);
   size_t position = 0;
-  if (zone < 0 || layer == -128) {
+  if (layer == -128) {
     return;
   }
   while (position + 0x18 <= size) {
@@ -220,6 +224,14 @@ static void findArrivals(int map, const u8* data, size_t size) {
     size_t command;
     if (step < 0x18 || position + step > size) {
       return;
+    }
+    if (mapAt(x, z, layer) == map) {
+      const unsigned char acts[2] = {p[3], p[5]};
+      fhProgressPlace(map, (int)position, x, y, z, layer, acts);
+    }
+    if (zone < 0) {
+      position += step;
+      continue;
     }
     switch (objectCode(fhReadBES16(p))) {
     case 240:
@@ -297,14 +309,40 @@ static void scan(int map) {
   free(data);
 }
 
-static int visible(const u8* placement, int act) {
+static int visible(u8 first, u8 second, int act) {
   if (act == -1) {
     return 0;
   }
   if (act == 0) {
     return 1;
   }
-  return act < 9 ? ((placement[3] >> (act - 1)) & 1) == 0 : ((placement[5] >> (16 - act)) & 1) == 0;
+  return act < 9 ? ((first >> (act - 1)) & 1) == 0 : ((second >> (16 - act)) & 1) == 0;
+}
+
+static int reachable(const FhFind* item) {
+  return (item->gate <= 0 || readBit(item->gate)) &&
+         visible(item->acts[0], item->acts[1], (*gMapEventInterface)->getMapAct(item->map));
+}
+
+int fhProgressTarget(int category, int map, float x, float z, FhZonePoint* point) {
+  const FhFind* items;
+  int index;
+  if (!fhProgressReady()) {
+    return 0;
+  }
+  fhProgressRefresh(readBit);
+  fhProgressItems(&items);
+  index = fhProgressNext(category, map, x, z, reachable);
+  if (index < 0) {
+    return 0;
+  }
+  point->x = items[index].x;
+  point->y = items[index].y;
+  point->z = items[index].z;
+  point->layer = items[index].layer;
+  point->angle = 0;
+  basicEnvironment(point);
+  return 1;
 }
 
 static void locate(int map, const float position[3], const float camera[3]) {
@@ -329,7 +367,7 @@ static void locate(int map, const float position[3], const float camera[3]) {
       continue;
     }
     placement = (const ObjPlacement*)((const u8*)page->objects + item->offset);
-    if (placement->objectId != item->object || !visible((const u8*)placement, act)) {
+    if (placement->objectId != item->object || !visible(((const u8*)placement)[3], ((const u8*)placement)[5], act)) {
       continue;
     }
     x = placement->posX - position[0];

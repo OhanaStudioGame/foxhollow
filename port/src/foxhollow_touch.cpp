@@ -7,6 +7,7 @@
 #include "foxhollow_gamepad.h"
 #include "foxhollow_progress.h"
 #include "foxhollow_haptics.h"
+#include "foxhollow_photo.h"
 #include "foxhollow_quicksave.h"
 #include "foxhollow_settings.h"
 #include "foxhollow_cutscene.h"
@@ -19,6 +20,7 @@
 #include <cstdio>
 #include <cfloat>
 #include <cstdlib>
+#include <ctime>
 #include <fstream>
 #include <string>
 
@@ -31,7 +33,7 @@ auto previousQuick = quick;
 constexpr int menuIndex = static_cast<int>(fh::touch::defaults.size());
 constexpr int quickIndex = menuIndex + 1;
 constexpr int controlCount = quickIndex + static_cast<int>(fh::touch::defaultQuick.size());
-constexpr std::array<int, 2> quickFlags{FH_FUN_JUMP, FH_FUN_SPEED};
+constexpr std::array<int, 3> quickFlags{FH_FUN_JUMP, FH_FUN_SPEED, FH_FUN_FLY};
 bool quickShown(size_t index) { return (fhFunGet() & quickFlags[index]) != 0; }
 bool editableShown(int index) { return index < quickIndex || quickShown(static_cast<size_t>(index - quickIndex)); }
 fh::touch::Control& editableControl(int index) {
@@ -44,10 +46,12 @@ const fh::touch::Control& defaultControl(int index) {
 }
 bool editing = false;
 bool menuOpen = false;
-enum class Page { Main, Cheats, Fun, Zones, Controls, Picture, Motion, Pad, Progress };
+enum class Page { Main, Cheats, Fun, Zones, Controls, Picture, Motion, Pad, Progress, Saves };
 Page page = Page::Main;
 int confirmZone = -1;
 bool confirmLoad = false;
+int confirmPlace = -1;
+int confirmSeek = -1;
 int previousRadar = 0;
 bool padHides = true, previousPadHides = true;
 bool padActive = false;
@@ -76,7 +80,7 @@ const char* text(const char* english, const char* translated) { return french ? 
 std::string path;
 constexpr int cameraContact = -3;
 constexpr int quickContact = -10;
-std::array<bool, 2> quickPressed{};
+std::array<bool, 3> quickPressed{};
 struct Contact { SDL_TouchID device; SDL_FingerID finger; int control; float x, y; };
 std::array<Contact, 16> contacts;
 int contactCount = 0;
@@ -88,7 +92,7 @@ int previousRumble = 0, previousTaps = 0;
 bool previousGyro = true, previousGyroInvert = false;
 float previousGyroSpeed = 1.f;
 std::array<int, FH_SET_COUNT> previousSettings{};
-int previousCheats = 0, previousFun = 0, previousClock = 0;
+int previousCheats = 0, previousFun = 0, previousClock = 0, previousSize = 0;
 void snapshot() {
   previousControls = controls;
   previousMenu = menuControl;
@@ -98,6 +102,7 @@ void snapshot() {
   previousCheats = fhCheatsGet();
   previousFun = fhFunGet();
   previousClock = fhFunGetClock();
+  previousSize = fhFunGetSize();
   previousQuick = quick;
   previousRumble = fhHapticsRumble();
   previousTaps = fhHapticsButtons();
@@ -119,6 +124,7 @@ bool save() {
   data["cheats"] = fhCheatsGet();
   data["fun"] = fhFunGet();
   data["clock"] = fhFunGetClock();
+  data["size"] = fhFunGetSize();
   data["rumble"] = fhHapticsRumble();
   data["taps"] = fhHapticsButtons();
   data["radar"] = fhRadarEnabled();
@@ -183,8 +189,8 @@ extern "C" void fhTouchInit(const char* userPath) {
     auto loadedQuick = fh::touch::defaultQuick;
     if (data.contains("quick")) {
       auto& saved = data.at("quick");
-      if (saved.size() != loadedQuick.size()) return;
-      for (size_t i = 0; i < loadedQuick.size(); ++i) {
+      if (saved.size() > loadedQuick.size()) return;
+      for (size_t i = 0; i < saved.size(); ++i) {
         loadedQuick[i].x = saved.at(i).at(0).get<float>();
         loadedQuick[i].y = saved.at(i).at(1).get<float>();
         loadedQuick[i].radius = saved.at(i).at(2).get<float>();
@@ -193,6 +199,7 @@ extern "C" void fhTouchInit(const char* userPath) {
     }
     const int loadedFun = data.value("fun", 0);
     const int loadedClock = data.value("clock", 0);
+    const int loadedSize = data.value("size", 0);
     const int loadedRumble = data.value("rumble", static_cast<int>(FH_RUMBLE_NORMAL));
     const int loadedTaps = data.value("taps", 1);
     const bool loadedGyro = data.value("gyro", 1) != 0;
@@ -217,8 +224,119 @@ extern "C" void fhTouchInit(const char* userPath) {
     fhCheatsSet(data.value("cheats", 0));
     setFun(loadedFun);
     fhFunSetClock(loadedClock);
+    fhFunSetSize(loadedSize);
     snapshot();
   } catch (const nlohmann::json::exception&) {}
+}
+
+namespace {
+struct PhotoButton { const char* english; const char* french; float x, y, width, height; uint16_t button; };
+constexpr std::array<PhotoButton, 6> photoButtons{{
+    {"UP", "HAUT", .91f, .56f, .11f, .065f, PAD_TRIGGER_R}, {"DOWN", "BAS", .91f, .76f, .11f, .065f, PAD_TRIGGER_L},
+    {"+", "+", .79f, .56f, .075f, .065f, PAD_BUTTON_UP}, {"-", "-", .79f, .76f, .075f, .065f, PAD_BUTTON_DOWN},
+    {"HIDE", "CACHER", .70f, .10f, .14f, .06f, 0}, {"EXIT", "QUITTER", .89f, .10f, .14f, .06f, 0},
+}};
+constexpr int photoContact = -20;
+std::array<bool, photoButtons.size()> photoPressed{};
+struct PhotoTap { bool active; SDL_TouchID device; SDL_FingerID finger; float x, y; } photoTap{};
+void release();
+void updatePhoto(int w, int h) {
+  PADStatus status{};
+  const float unit = static_cast<float>(std::min(w, h));
+  const auto old = contacts;
+  const int oldCount = contactCount;
+  bool tapHeld = false;
+  bool leave = false;
+  contactCount = 0;
+  photoPressed = {};
+  int deviceCount = 0;
+  auto* devices = SDL_GetTouchDevices(&deviceCount);
+  for (int d = 0; d < deviceCount; ++d) {
+    int count = 0;
+    auto** fingers = SDL_GetTouchFingers(devices[d], &count);
+    for (int f = 0; f < count && contactCount < static_cast<int>(contacts.size()); ++f) {
+      const auto& finger = *fingers[f];
+      int control = -1;
+      for (int i = 0; i < oldCount; ++i)
+        if (old[static_cast<size_t>(i)].device == devices[d] && old[static_cast<size_t>(i)].finger == finger.id) {
+          const auto& before = old[static_cast<size_t>(i)];
+          control = before.control;
+          if (control == cameraContact && !releaseGuard)
+            fhPhotoDrag((finger.x - before.x) * static_cast<float>(w) / unit * (fhSettingsGet(FH_SET_INVERT_X) ? -1.f : 1.f),
+                        (finger.y - before.y) * static_cast<float>(h) / unit * (fhSettingsGet(FH_SET_INVERT_Y) ? -1.f : 1.f));
+        }
+      if (photoTap.active && photoTap.device == devices[d] && photoTap.finger == finger.id) {
+        tapHeld = true;
+        if (std::hypot((finger.x - photoTap.x) * static_cast<float>(w), (finger.y - photoTap.y) * static_cast<float>(h)) >
+            .04f * unit)
+          photoTap.active = false;
+      }
+      if (control == -1) {
+        control = cameraContact;
+        if (fhPhotoHidden()) {
+          if (!releaseGuard) {
+            photoTap = {true, devices[d], finger.id, finger.x, finger.y};
+            tapHeld = true;
+          }
+        } else {
+          const auto& stick = controls[0];
+          bool occupied = false;
+          for (int i = 0; i < oldCount; ++i) occupied |= old[static_cast<size_t>(i)].control == 0;
+          for (int i = 0; i < contactCount; ++i) occupied |= contacts[static_cast<size_t>(i)].control == 0;
+          if (!occupied && std::hypot((finger.x - stick.x) * static_cast<float>(w),
+                                      (finger.y - stick.y) * static_cast<float>(h)) < stick.radius * unit * 1.2f)
+            control = 0;
+          for (size_t i = 0; i < photoButtons.size(); ++i) {
+            const auto& b = photoButtons[i];
+            if (std::abs(finger.x - b.x) * static_cast<float>(w) < b.width * unit &&
+                std::abs(finger.y - b.y) * static_cast<float>(h) < b.height * unit * 1.2f)
+              control = photoContact - static_cast<int>(i);
+          }
+          if (control <= photoContact && !releaseGuard) {
+            fhHapticsTap();
+            if (control == photoContact - 4) fhPhotoHide(1);
+            if (control == photoContact - 5) leave = true;
+          }
+        }
+      }
+      contacts[static_cast<size_t>(contactCount++)] = {devices[d], finger.id, control, finger.x, finger.y};
+      if (releaseGuard) continue;
+      if (control == 0) {
+        const auto& stick = controls[0];
+        const ImVec2 target((finger.x - stick.x) * static_cast<float>(w) / (stick.radius * unit),
+                            (finger.y - stick.y) * static_cast<float>(h) / (stick.radius * unit));
+        thumbTargets[0] = target;
+        const auto axis = fh::touch::stick(target.x, target.y, deadzone, 1.f);
+        status.stickX = axis[0];
+        status.stickY = axis[1];
+      } else if (control <= photoContact) {
+        const auto index = static_cast<size_t>(photoContact - control);
+        photoPressed[index] = true;
+        status.button |= photoButtons[index].button;
+      }
+    }
+    SDL_free(fingers);
+  }
+  SDL_free(devices);
+  if (!tapHeld) {
+    if (photoTap.active) fhPhotoHide(0);
+    photoTap.active = false;
+  }
+  if (releaseGuard) {
+    if (!contactCount) releaseGuard = false;
+    PADClearVirtualStatus(0);
+    return;
+  }
+  if (leave) {
+    fhPhotoLeave();
+    release();
+    return;
+  }
+  status.triggerLeft = (status.button & PAD_TRIGGER_L) ? 255 : 0;
+  status.triggerRight = (status.button & PAD_TRIGGER_R) ? 255 : 0;
+  if (contactCount) PADSetVirtualStatus(0, &status);
+  else PADClearVirtualStatus(0);
+}
 }
 
 extern "C" void fhTouchUpdate(void) {
@@ -230,7 +348,11 @@ extern "C" void fhTouchUpdate(void) {
   fhHapticsApply();
   if (fhPadUsed()) padActive = true;
   const int padPressed = fhPadTakePressed();
-  if (padPressed & (1 << FH_PAD_MENU)) {
+  if ((padPressed & (1 << FH_PAD_MENU)) && fhPhotoActive()) {
+    fhPhotoLeave();
+    release();
+  } else if (fhPhotoActive()) {
+  } else if (padPressed & (1 << FH_PAD_MENU)) {
     if (menuOpen) cancel();
     else if (!editing && !quitPrompt) openMenu();
   } else if (!menuOpen && !editing && !quitPrompt) {
@@ -239,7 +361,8 @@ extern "C" void fhTouchUpdate(void) {
     if (padPressed & (1 << FH_PAD_SAVE)) fhQuickRequest(FH_QUICK_SAVE);
   }
   auto* window = SDL_GetKeyboardFocus();
-  if (!window || editing || menuOpen || quitPrompt || !enabled) {
+  const bool photo = fhPhotoActive() != 0;
+  if (!window || editing || menuOpen || quitPrompt || (!enabled && !photo)) {
     contactCount = 0;
     releaseGuard = true;
     fhFreeCameraTouchStick(0);
@@ -249,6 +372,7 @@ extern "C" void fhTouchUpdate(void) {
   int w, h;
   SDL_GetWindowSize(window, &w, &h);
   if (w <= 0 || h <= 0) { PADClearVirtualStatus(0); return; }
+  if (photo) { updatePhoto(w, h); return; }
   float unit = static_cast<float>(std::min(w, h));
   auto old = contacts;
   int oldCount = contactCount;
@@ -300,7 +424,8 @@ extern "C" void fhTouchUpdate(void) {
         if (!releaseGuard && (selected >= 2 || selected <= quickContact)) fhHapticsTap();
         if (selected <= quickContact && !releaseGuard) {
           if (selected == quickContact) fhCheatsRequest(FH_CHEAT_LEAP);
-          else fhFunCycleSpeed();
+          else if (selected == quickContact - 1) fhFunCycleSpeed();
+          else fhCheatsRequest(FH_CHEAT_FLY);
         }
         if (selected == -1) selected = fhFreeCameraEnabled() && finger.x > .3f ? cameraContact : -2;
       }
@@ -354,6 +479,7 @@ void cancel() {
   fhCheatsSet(previousCheats);
   setFun(previousFun);
   fhFunSetClock(previousClock);
+  fhFunSetSize(previousSize);
   quick = previousQuick;
   fhHapticsConfigure(previousRumble, previousTaps);
   padHides = previousPadHides;
@@ -379,6 +505,7 @@ void openMenu() {
   menuOpen = true;
   page = Page::Main;
   confirmLoad = false;
+  confirmPlace = confirmSeek = -1;
   fhHapticsStop();
   saveFailed = false;
   release();
@@ -445,12 +572,13 @@ void clockChoice(const char* name, int clock, float width, float scale) {
 }
 const char* quickLabel(size_t index) {
   if (index == 0) return text("JUMP", "SAUT");
+  if (index == 2) return text("FLY", "VOL");
   const float speed = fhFunSpeed();
   return speed == 2.f ? "x2" : speed == .5f ? "x0.5" : "x1";
 }
 const char* editableLabel(int index) {
   if (index < quickIndex) return editableControl(index).label;
-  return index == quickIndex ? text("Jump", "Saut") : text("Speed", "Vitesse");
+  return index == quickIndex ? text("Jump", "Saut") : index == quickIndex + 1 ? text("Speed", "Vitesse") : text("Fly", "Vol");
 }
 void oneShot(const char* name, int action, float width, float scale) {
   const bool armed = confirmAction == action;
@@ -480,6 +608,25 @@ const char* zoneName(int zone) {
   if (french && zone == fhZonesFind(7)) return "Vallée ThornTail";
   if (french && zone == fhZonesFind(29)) return "Cap Claw";
   return fhZonesName(zone);
+}
+std::string placeName(int place) {
+  FhQuickInfo info;
+  fhQuickInfo(place, &info);
+  if (!info.exists) return text("Empty", "Vide");
+  const int zone = fhZonesFind(info.map);
+  std::string value = zone >= 0 ? zoneName(zone) : info.map >= 0 ? text("Passage", "Passage") : text("Save", "Sauvegarde");
+  const std::time_t stamp = static_cast<std::time_t>(info.time);
+  std::tm local{};
+  char when[32] = "";
+  if (info.time > 0 && localtime_r(&stamp, &local))
+    std::strftime(when, sizeof(when), french ? "%d/%m  %H:%M" : "%m/%d  %H:%M", &local);
+  return value + "  " + when;
+}
+void sizeChoice(const char* name, int value, float width, float scale) {
+  const bool on = fhFunGetSize() == value;
+  toggled(on);
+  if (ImGui::Button(name, ImVec2(width, 42 * scale))) fhFunSetSize(value);
+  if (on) ImGui::PopStyleColor(3);
 }
 void saveAndClose() {
   if (!path.empty()) {
@@ -603,7 +750,8 @@ void drawQuick(ImDrawList* draw, ImVec2 origin, ImVec2 size, bool preview) {
     const float r = c.radius * unit;
     const ImVec2 center(origin.x + c.x * size.x, origin.y + c.y * size.y);
     const bool chosen = preview && selected == quickIndex + static_cast<int>(i);
-    const bool active = chosen || (!preview && quickPressed[i]) || (!preview && i == 1 && fhFunSpeed() != 1.f);
+    const bool active = chosen || (!preview && quickPressed[i]) || (!preview && i == 1 && fhFunSpeed() != 1.f) ||
+                        (!preview && i == 2 && fhFunFlying());
     if (chosen) draw->AddCircle(center, r * 1.2f, color(255, 181, 71, 1.f), 64, 3.f);
     drawPill(draw, center, r, r * .66f, active, true, alpha);
     label(draw, quickLabel(i), center, r * .62f, active ? color(6, 20, 25, 1.f) : color(238, 247, 245, strong));
@@ -633,6 +781,8 @@ void drawNotice(ImDrawList* draw, ImVec2 size, float scale) {
   case FH_NOTICE_LOADED: message = text("Quick save loaded", "Sauvegarde rapide reprise"); break;
   case FH_NOTICE_REFUSED: message = text("Not possible right now", "Impossible pour le moment"); break;
   case FH_NOTICE_FAILED: message = text("Quick save error", "Erreur de sauvegarde rapide"); break;
+  case FH_NOTICE_NO_GROUND: message = text("No ground below", "Pas de sol en dessous"); break;
+  case FH_NOTICE_NOTHING_LEFT: message = text("Nothing reachable right now", "Rien d'accessible pour le moment"); break;
   default: return;
   }
   const float height = 17 * scale;
@@ -644,6 +794,22 @@ void drawNotice(ImDrawList* draw, ImVec2 size, float scale) {
 }
 
 namespace {
+void drawPhoto(ImDrawList* draw, ImVec2 size, float scale) {
+  const float unit = std::min(size.x, size.y);
+  const auto& stick = controls[0];
+  thumbs[0].follow(thumbTargets[0].x, thumbTargets[0].y, ImGui::GetIO().DeltaTime);
+  drawStick(draw, ImVec2(stick.x * size.x, stick.y * size.y), stick.radius * unit, thumbs[0], nullptr, false, .45f);
+  for (size_t i = 0; i < photoButtons.size(); ++i) {
+    const auto& b = photoButtons[i];
+    const ImVec2 center(b.x * size.x, b.y * size.y);
+    drawPill(draw, center, b.width * unit, b.height * unit, photoPressed[i], i > 3, .5f);
+    label(draw, text(b.english, b.french), center, b.height * unit * .8f,
+          photoPressed[i] ? color(6, 20, 25, 1.f) : color(238, 247, 245, 1.f));
+  }
+  label(draw, text("Slide to look around. After hiding, tap the screen to show the buttons again.",
+                   "Glisse pour tourner. Après CACHER, touche l'écran pour revoir les boutons."),
+        ImVec2(size.x / 2, size.y - 16 * scale), 13 * scale, color(238, 247, 245, .9f));
+}
 void drawRadar(ImDrawList* draw, ImVec2 size, float scale) {
   const FhRadar* radar = fhRadarGet();
   if (!radar) return;
@@ -697,7 +863,10 @@ extern "C" void fhTouchHandleEvent(const SDL_Event* event) {
     menuOpen = true;
     release();
   } else if (menuOpen) cancel();
-  else openMenu();
+  else if (fhPhotoActive()) {
+    fhPhotoLeave();
+    release();
+  } else openMenu();
 }
 
 extern "C" void fhTouchDraw(void) {
@@ -737,6 +906,11 @@ extern "C" void fhTouchDraw(void) {
   const ImFont* font = io.FontDefault ? io.FontDefault : io.Fonts->Fonts[0];
   io.FontGlobalScale = scale * 16.25f / font->FontSize;
   auto* background = ImGui::GetBackgroundDrawList();
+  if (fhPhotoActive() && !fhTouchMenuOpen()) {
+    hudBounds = {};
+    if (!fhPhotoHidden()) drawPhoto(background, size, scale);
+    return;
+  }
   if (fhTouchMenuOpen()) background->AddRectFilled(ImVec2(0, 0), size, IM_COL32(10, 17, 28, 255));
   else if (enabled && !touchHidden()) {
     drawControls(background, ImVec2(0, 0), size, false);
@@ -871,23 +1045,38 @@ extern "C" void fhTouchDraw(void) {
     ImGui::End();
   } else if (menuOpen && page == Page::Fun) {
     ImGui::SetNextWindowPos(ImVec2(size.x / 2, size.y / 2), ImGuiCond_Always, ImVec2(.5f, .5f));
-    ImGui::SetNextWindowSize(ImVec2(std::min(460 * scale, size.x * .94f), std::min(460 * scale, size.y * .94f)));
+    ImGui::SetNextWindowSize(ImVec2(std::min(660 * scale, size.x * .94f), std::min(470 * scale, size.y * .97f)));
     ImGui::Begin("Fun settings", nullptr, panelFlags);
     ImGui::TextUnformatted(text("Fun", "S'amuser"));
     if (ImGui::BeginChild("Fun fields", ImVec2(0, -(saveFailed ? 90 : 60) * scale), ImGuiChildFlags_NavFlattened)) {
-      const float gap = ImGui::GetStyle().ItemSpacing.x;
-      const float half = (ImGui::GetContentRegionAvail().x - gap) / 2.f;
-      const float quarter = (ImGui::GetContentRegionAvail().x - gap * 3) / 4.f;
-      fun(text("Super jump", "Super saut"), FH_FUN_JUMP, half, scale);
+      ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8 * scale, 6 * scale));
+      const float third = columns(3);
+      const float quarter = columns(4);
+      fun(text("Super jump", "Super saut"), FH_FUN_JUMP, third, scale);
       ImGui::SameLine();
-      fun(text("Fast run", "Course rapide"), FH_FUN_RUN, half, scale);
-      fun(text("One-hit kills", "Coups surpuissants"), FH_FUN_STRIKE, half, scale);
+      fun(text("Fast run", "Course rapide"), FH_FUN_RUN, third, scale);
       ImGui::SameLine();
-      fun(text("Speed button", "Bouton vitesse"), FH_FUN_SPEED, half, scale);
+      fun(text("One-hit kills", "Coups puissants"), FH_FUN_STRIKE, third, scale);
+      fun(text("Speed button", "Bouton vitesse"), FH_FUN_SPEED, third, scale);
+      ImGui::SameLine();
+      fun(text("Free flight", "Vol libre"), FH_FUN_FLY, third, scale);
+      ImGui::SameLine();
+      if (ImGui::Button(text("Photo mode", "Mode photo"), ImVec2(third, 48 * scale))) {
+        fhPhotoRequest();
+        saveAndClose();
+      }
       ImGui::PushTextWrapPos(0.f);
-      ImGui::TextDisabled("%s", text("Super jump and speed each add a button on screen.",
-                                     "Super saut et vitesse ajoutent chacun un bouton à l'écran."));
+      ImGui::TextDisabled("%s", text("Flight: tap FLY to take off or land. A goes up, B goes down.",
+                                     "Vol : VOL pour décoller ou se poser, A pour monter, B pour descendre."));
       ImGui::PopTextWrapPos();
+      ImGui::TextUnformatted(text("Fox size", "Taille de Fox"));
+      sizeChoice(text("Mini", "Mini"), FH_SIZE_MINI, quarter, scale);
+      ImGui::SameLine();
+      sizeChoice(text("Regular", "D'origine"), FH_SIZE_NORMAL, quarter, scale);
+      ImGui::SameLine();
+      sizeChoice(text("Big", "Grand"), FH_SIZE_BIG, quarter, scale);
+      ImGui::SameLine();
+      sizeChoice(text("Giant", "Géant"), FH_SIZE_GIANT, quarter, scale);
       ImGui::TextUnformatted(text("Time of day", "Heure du jour"));
       clockChoice(text("Normal", "Normale"), FH_CLOCK_NORMAL, quarter, scale);
       ImGui::SameLine();
@@ -896,16 +1085,59 @@ extern "C" void fhTouchDraw(void) {
       clockChoice(text("Noon", "Soleil"), FH_CLOCK_NOON, quarter, scale);
       ImGui::SameLine();
       clockChoice(text("Night", "Nuit"), FH_CLOCK_NIGHT, quarter, scale);
-      if (ImGui::Button(text("Teleport", "Téléportation"), ImVec2(half, 48 * scale))) {
+      const float half = columns(2);
+      if (ImGui::Button(text("Teleport", "Téléportation"), ImVec2(half, 44 * scale))) {
         page = Page::Zones;
         confirmZone = -1;
       }
       ImGui::SameLine();
-      if (ImGui::Button(text("Settings", "Réglages"), ImVec2(half, 48 * scale))) page = Page::Main;
+      if (ImGui::Button(text("Settings", "Réglages"), ImVec2(half, 44 * scale))) page = Page::Main;
+      ImGui::PopStyleVar();
     }
     ImGui::EndChild();
     footer(scale);
     ImGui::End();
+  } else if (menuOpen && page == Page::Saves) {
+    beginPanel("Saves settings", text("Quick saves", "Sauvegardes rapides"), 660, size, scale);
+    const float wide = columns(4);
+    for (int place = 0; place < FH_QUICK_PLACES; ++place) {
+      FhQuickInfo info;
+      fhQuickInfo(place, &info);
+      ImGui::PushID(place);
+      ImGui::AlignTextToFramePadding();
+      const std::string name = std::to_string(place + 1) + ".  " + placeName(place);
+      if (info.exists) ImGui::TextUnformatted(name.c_str());
+      else ImGui::TextDisabled("%s", name.c_str());
+      ImGui::SameLine(wide * 2.f + ImGui::GetStyle().ItemSpacing.x * 2.f);
+      const bool replacing = confirmPlace == place * 2;
+      if (replacing) amber();
+      const std::string keep = std::string(replacing ? text("Replace?", "Remplacer ?") : text("Save", "Sauver")) + "###save" + std::to_string(place);
+      if (ImGui::Button(keep.c_str(), ImVec2(wide, 56 * scale))) {
+        if (!info.exists || replacing) {
+          fhQuickSelect(place);
+          fhQuickRequest(FH_QUICK_SAVE);
+          saveAndClose();
+        } else confirmPlace = place * 2;
+      }
+      if (replacing) ImGui::PopStyleColor(3);
+      ImGui::SameLine();
+      ImGui::BeginDisabled(!info.exists);
+      const bool loading = confirmPlace == place * 2 + 1;
+      if (loading) amber();
+      const std::string resume = std::string(loading ? text("Confirm", "Confirmer") : text("Load", "Reprendre")) + "###load" + std::to_string(place);
+      if (ImGui::Button(resume.c_str(), ImVec2(wide, 56 * scale))) {
+        if (loading) {
+          fhQuickSelect(place);
+          fhQuickRequest(FH_QUICK_LOAD);
+          saveAndClose();
+        } else confirmPlace = place * 2 + 1;
+      }
+      if (loading) ImGui::PopStyleColor(3);
+      ImGui::EndDisabled();
+      ImGui::PopID();
+    }
+    back(scale);
+    endPanel(scale);
   } else if (menuOpen && page == Page::Zones) {
     ImGui::SetNextWindowPos(ImVec2(size.x / 2, size.y / 2), ImGuiCond_Always, ImVec2(.5f, .5f));
     ImGui::SetNextWindowSize(ImVec2(std::min(660 * scale, size.x * .94f), std::min(460 * scale, size.y * .94f)));
@@ -1061,9 +1293,29 @@ extern "C" void fhTouchDraw(void) {
       ImGui::EndChild();
       ImGui::PopStyleVar(2);
     }
-    if (onOff(text("Item finder", "Détecteur d'objets"), fhRadarEnabled() != 0, half, scale)) fhRadarEnable(!fhRadarEnabled());
+    const float fifth = columns(5);
+    if (onOff(text("Item finder", "Détecteur"), fhRadarEnabled() != 0, fifth, scale)) fhRadarEnable(!fhRadarEnabled());
+    const std::array<const char*, FH_FIND_PLACED> targets{text("To a cell", "Vers cellule"), text("To a Bafom", "Vers Bafom"),
+                                                          text("To a cave", "Vers grotte")};
+    for (int category = 0; category < FH_FIND_PLACED; ++category) {
+      const bool armed = confirmSeek == category;
+      ImGui::SameLine();
+      ImGui::BeginDisabled(!ready);
+      if (armed) amber();
+      ImGui::PushID(category);
+      if (ImGui::Button(armed ? text("Go!", "Y aller !") : targets[static_cast<size_t>(category)], ImVec2(fifth, 44 * scale))) {
+        if (armed) {
+          fhProgressSeek(category);
+          saveAndClose();
+        }
+        confirmSeek = armed ? -1 : category;
+      }
+      ImGui::PopID();
+      if (armed) ImGui::PopStyleColor(3);
+      ImGui::EndDisabled();
+    }
     ImGui::SameLine();
-    if (ImGui::Button(text("Back", "Retour"), ImVec2(half, 44 * scale))) page = Page::Main;
+    if (ImGui::Button(text("Back", "Retour"), ImVec2(fifth, 44 * scale))) page = Page::Main;
     endPanel(scale);
   } else if (menuOpen && page == Page::Pad) {
     beginPanel("Pad settings", text("Gamepad", "Manette"), 660, size, scale);
@@ -1126,7 +1378,8 @@ extern "C" void fhTouchDraw(void) {
   } else if (menuOpen) {
     beginPanel("Main settings", "Menu", 460, size, scale);
     const float half = columns(2);
-    if (ImGui::Button(text("Quick save", "Sauvegarde rapide"), ImVec2(half, 60 * scale))) {
+    const float third = columns(3);
+    if (ImGui::Button(text("Quick save", "Sauver"), ImVec2(third, 60 * scale))) {
       fhQuickRequest(FH_QUICK_SAVE);
       saveAndClose();
     }
@@ -1134,7 +1387,7 @@ extern "C" void fhTouchDraw(void) {
     ImGui::BeginDisabled(!fhQuickExists());
     const bool armed = confirmLoad;
     if (armed) amber();
-    if (ImGui::Button(armed ? text("Confirm load", "Confirmer") : text("Quick load", "Reprendre"), ImVec2(half, 60 * scale))) {
+    if (ImGui::Button(armed ? text("Confirm load", "Confirmer") : text("Quick load", "Reprendre"), ImVec2(third, 60 * scale))) {
       confirmLoad = !armed;
       if (armed) {
         fhQuickRequest(FH_QUICK_LOAD);
@@ -1143,9 +1396,15 @@ extern "C" void fhTouchDraw(void) {
     }
     if (armed) ImGui::PopStyleColor(3);
     ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button(text("All saves", "Mes 4 saves"), ImVec2(third, 60 * scale))) {
+      page = Page::Saves;
+      confirmPlace = -1;
+    }
     ImGui::PushTextWrapPos(0.f);
-    ImGui::TextDisabled("%s", text("Quick load returns to the exact spot. Later progress is lost.",
-                                   "Reprendre te ramène au même endroit. Ce que tu as fait depuis est perdu."));
+    ImGui::TextDisabled("%s", (std::string(text("Slot ", "Emplacement ")) + std::to_string(fhQuickSelected() + 1) + " : " +
+                               placeName(fhQuickSelected())).c_str());
+    ImGui::TextDisabled("%s", text("Loading loses later progress.", "Reprendre efface ce que tu as fait depuis."));
     ImGui::PopTextWrapPos();
     struct Entry { const char* name; Page target; };
     const std::array<Entry, 7> entries{{{text("Cheats", "Triches"), Page::Cheats}, {text("Fun", "S'amuser"), Page::Fun},
@@ -1160,6 +1419,7 @@ extern "C" void fhTouchDraw(void) {
         page = entries[i].target;
         confirmAction = 0;
         confirmLoad = false;
+        confirmSeek = -1;
       }
     }
     ImGui::SameLine();
