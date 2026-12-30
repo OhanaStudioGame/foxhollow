@@ -15641,8 +15641,31 @@ static void playerCapturePoint(GameObject* obj, FhZonePoint* point) {
     memcpy(point->env, saveGameGetEnvState(), sizeof(point->env));
 }
 
+static void playerPlaceAt(GameObject* obj, const Vec3f* position) {
+    PlayerState* inner = obj->extra;
+    obj->anim.localPosX = position->x;
+    obj->anim.localPosY = position->y;
+    obj->anim.localPosZ = position->z;
+    obj->anim.worldPosX = position->x;
+    obj->anim.worldPosY = position->y;
+    obj->anim.worldPosZ = position->z;
+    obj->anim.previousLocalPosX = position->x;
+    obj->anim.previousLocalPosY = position->y;
+    obj->anim.previousLocalPosZ = position->z;
+    obj->anim.previousWorldPosX = position->x;
+    obj->anim.previousWorldPosY = position->y;
+    obj->anim.previousWorldPosZ = position->z;
+    playerRefreshCollisionState(obj, inner, 7);
+    inner->flags360 |= PLAYER_FLAG_TELEPORTED;
+}
+
 static void playerDepart(int warp, const FhZonePoint* point) {
     unlockLevel(0, 0, 1);
+    if (warp > 0) {
+        fhProgressWakeZone(warp, 0.0f, 0.0f, 0);
+    } else {
+        fhProgressWakeZone(0, point->x, point->z, point->layer);
+    }
     if (warp > 0) {
         gPlayerArrival.active = 0;
         fhZonesHold(gPlayerArrival.zone);
@@ -15693,13 +15716,13 @@ static int playerUpdateArrival(GameObject* obj) {
     obj->anim.velocityZ = 0.0f;
     if (best < 1000000.0f) {
         if (best > 5.0f) {
-            playerTeleport(obj, &position, NULL, 0);
+            playerPlaceAt(obj, &position);
         }
         arrival->active = 0;
         fhZonesHold(arrival->zone);
         return 1;
     }
-    playerTeleport(obj, &position, NULL, 0);
+    playerPlaceAt(obj, &position);
     if (arrival->frames > 40) {
         arrival->attempts++;
         if (arrival->attempts < fhZonesOptions(arrival->zone)) {

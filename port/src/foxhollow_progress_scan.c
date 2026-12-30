@@ -1,5 +1,6 @@
 #include "foxhollow_compat.h"
 #include "foxhollow_progress.h"
+#include "foxhollow_groups.h"
 #include "foxhollow_zones.h"
 #include "main/fileio.h"
 #include "main/gamebits.h"
@@ -152,6 +153,41 @@ static void loadWarps(void) {
   }
 }
 
+static void findGroups(int map, const u8* data, size_t size) {
+  size_t position = 0;
+  while (position + 0x18 <= size) {
+    const u8* p = data + position;
+    const size_t step = (size_t)p[2] * 4;
+    if (step < 0x18 || position + step > size) {
+      return;
+    }
+    if (objectCode(fhReadBES16(p)) == 294) {
+      fhGroupsTrigger(map, p, step);
+    }
+    position += step;
+  }
+}
+
+void fhProgressWakeZone(int warp, float x, float z, int layer) {
+  unsigned int groups;
+  int map, group;
+  if (warp > 0 && warp < sWarpCount) {
+    x = fhReadBEF32(sWarps + warp * 16);
+    z = fhReadBEF32(sWarps + warp * 16 + 8);
+    layer = fhReadBES16(sWarps + warp * 16 + 12);
+  }
+  map = mapAt(x, z, layer);
+  groups = fhGroupsFor(map);
+  fprintf(stderr, "[foxhollow] teleport: map=%d groups=%08x active=%08x act=%d\n", map, groups,
+          map >= 0 ? (unsigned int)(*gMapEventInterface)->getObjGroups(map) : 0u,
+          map >= 0 ? (int)(*gMapEventInterface)->getMapAct(map) : -1);
+  for (group = 0; group < 32; group++) {
+    if ((groups >> group) & 1) {
+      (*gMapEventInterface)->setObjGroupStatus(map, group, 1);
+    }
+  }
+}
+
 static void findArrivals(int map, const u8* data, size_t size) {
   const Bounds* bounds = (const Bounds*)gShaderMapRomBuffers[1] + map;
   const f32 originX = gMapBlockWorldSize * (f32)(bounds->minX + bounds->originX);
@@ -232,6 +268,7 @@ static void scan(int map) {
       if (status == Z_STREAM_END) {
         fhProgressParse(map, groupFor(map), data, stream.total_out, objectCode);
         findArrivals(map, data, stream.total_out);
+        findGroups(map, data, stream.total_out);
       } else {
         fprintf(stderr, "[foxhollow] progress: %s could not be read (%d)\n", path, status);
       }
@@ -298,6 +335,7 @@ static void locate(int map, const float position[3], const float camera[3]) {
 void fhProgressUpdate(int map, const float position[3], const float camera[3], float frames) {
   if (sNext < 0) {
     fhProgressReset();
+    fhGroupsReset();
     loadWarps();
     sNext = 0;
   }

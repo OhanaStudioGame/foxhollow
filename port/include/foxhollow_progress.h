@@ -34,6 +34,7 @@ int fhRadarEnabled(void);
 void fhRadarEnable(int enabled);
 void fhRadarSet(const FhRadar* target);
 const FhRadar* fhRadarGet(void);
+void fhProgressWakeZone(int warp, float x, float z, int layer);
 void fhProgressUpdate(int map, const float position[3], const float camera[3], float frames);
 
 #ifdef __cplusplus

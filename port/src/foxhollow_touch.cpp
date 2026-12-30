@@ -476,6 +476,11 @@ void percentage(const char* label, float& value, float low, float high) {
     value = percent / 100.f;
   ImGui::PopID();
 }
+const char* zoneName(int zone) {
+  if (french && zone == fhZonesFind(7)) return "Vallée ThornTail";
+  if (french && zone == fhZonesFind(29)) return "Cap Claw";
+  return fhZonesName(zone);
+}
 void saveAndClose() {
   if (!path.empty()) {
     save();
@@ -922,7 +927,7 @@ extern "C" void fhTouchDraw(void) {
           ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1.f, .71f, .28f, 1.f));
           ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(.10f, .07f, .02f, 1.f));
         }
-        if (ImGui::Button(armed ? text("Go!", "C'est parti !") : fhZonesName(zone), ImVec2(third, 40 * scale))) {
+        if (ImGui::Button(armed ? text("Go!", "C'est parti !") : zoneName(zone), ImVec2(third, 40 * scale))) {
           if (armed) {
             fhZonesRequest(zone);
             saveAndClose();
@@ -1034,7 +1039,7 @@ extern "C" void fhTouchDraw(void) {
           if (zoneTotal == 0) continue;
           ImGui::TableNextRow();
           ImGui::TableNextColumn();
-          ImGui::TextUnformatted(group == FH_FIND_OTHER ? text("Passages", "Passages") : fhZonesName(group));
+          ImGui::TextUnformatted(group == FH_FIND_OTHER ? text("Passages", "Passages") : zoneName(group));
           for (int category = 0; category < FH_FIND_PLACED; ++category) progressCell(category, group);
         }
         ImGui::TableNextRow();
