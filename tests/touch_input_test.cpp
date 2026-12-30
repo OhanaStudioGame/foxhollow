@@ -100,4 +100,18 @@ int main() {
   fingers = {{14, .63f, .12f, 1}}; fhTouchUpdate(); fhTouchUpdate();
   assert(fhFunSpeed() == 2.f && fhCheatsTakeRequest() == 0 && stubTaps == 2);
   fingers.clear(); fhTouchUpdate();
+  stubPad = 1;
+  stubPadUsed = 1;
+  stubPadPressed = 1 << FH_PAD_JUMP;
+  fhTouchUpdate(); assert(fhCheatsTakeRequest() == FH_CHEAT_LEAP);
+  stubPadUsed = 0;
+  fingers = {{15, .89f, .67f, 1}}; fhTouchUpdate(); assert(!active);
+  fhTouchUpdate(); assert(!active);
+  fingers.clear(); fhTouchUpdate();
+  fingers = {{16, .89f, .67f, 1}}; fhTouchUpdate(); assert(result.button == PAD_BUTTON_A);
+  fingers.clear(); fhTouchUpdate();
+  stubPadPressed = 1 << FH_PAD_MENU;
+  fhTouchUpdate(); assert(fhTouchMenuOpen());
+  stubPadPressed = 1 << FH_PAD_MENU;
+  fhTouchUpdate(); assert(!fhTouchMenuOpen());
 }

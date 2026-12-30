@@ -4,6 +4,7 @@
 #include "foxhollow_cheats.h"
 #include "foxhollow_zones.h"
 #include "foxhollow_gyro.h"
+#include "foxhollow_gamepad.h"
 #include "foxhollow_haptics.h"
 #include "foxhollow_quicksave.h"
 #include "foxhollow_settings.h"
@@ -42,10 +43,16 @@ const fh::touch::Control& defaultControl(int index) {
 }
 bool editing = false;
 bool menuOpen = false;
-enum class Page { Main, Cheats, Fun, Zones, Controls, Picture, Motion };
+enum class Page { Main, Cheats, Fun, Zones, Controls, Picture, Motion, Pad };
 Page page = Page::Main;
 int confirmZone = -1;
 bool confirmLoad = false;
+bool padHides = true, previousPadHides = true;
+bool padActive = false;
+std::array<int, FH_PAD_COUNT> previousPad{};
+bool touchHidden() { return padHides && padActive && fhPadConnected(); }
+void openMenu();
+void cancel();
 bool gyro = true, gyroInvert = false;
 float gyroSpeed = 1.f;
 void applyGyro() { fhGyroConfigure(gyro, gyroSpeed, gyroInvert); }
@@ -89,6 +96,8 @@ void snapshot() {
   previousRumble = fhHapticsRumble();
   previousTaps = fhHapticsButtons();
   previousGyro = gyro;
+  previousPadHides = padHides;
+  for (int i = 0; i < FH_PAD_COUNT; ++i) previousPad[static_cast<size_t>(i)] = fhPadStored(i);
   previousGyroInvert = gyroInvert;
   previousGyroSpeed = gyroSpeed;
   for (int i = 0; i < FH_SET_COUNT; ++i) previousSettings[static_cast<size_t>(i)] = fhSettingsGet(i);
@@ -105,6 +114,9 @@ bool save() {
   data["clock"] = fhFunGetClock();
   data["rumble"] = fhHapticsRumble();
   data["taps"] = fhHapticsButtons();
+  data["padHides"] = padHides ? 1 : 0;
+  data["pad"] = nlohmann::json::array();
+  for (int i = 0; i < FH_PAD_COUNT; ++i) data["pad"].push_back(fhPadStored(i));
   data["gyro"] = gyro ? 1 : 0;
   data["gyroInvert"] = gyroInvert ? 1 : 0;
   data["gyroSpeed"] = gyroSpeed;
@@ -179,6 +191,9 @@ extern "C" void fhTouchInit(const char* userPath) {
     const bool loadedGyroInvert = data.value("gyroInvert", 0) != 0;
     const float loadedGyroSpeed = data.value("gyroSpeed", 1.f);
     if (!std::isfinite(loadedGyroSpeed)) return;
+    padHides = data.value("padHides", 1) != 0;
+    if (data.contains("pad") && data.at("pad").size() == FH_PAD_COUNT)
+      for (int i = 0; i < FH_PAD_COUNT; ++i) fhPadStore(i, data.at("pad").at(static_cast<size_t>(i)).get<int>());
     fhHapticsConfigure(loadedRumble, loadedTaps);
     gyro = loadedGyro;
     gyroInvert = loadedGyroInvert;
@@ -202,7 +217,18 @@ extern "C" void fhTouchUpdate(void) {
   thumbTargets = {};
   pressed = {};
   quickPressed = {};
+  fhPadUpdate();
   fhHapticsApply();
+  if (fhPadUsed()) padActive = true;
+  const int padPressed = fhPadTakePressed();
+  if (padPressed & (1 << FH_PAD_MENU)) {
+    if (menuOpen) cancel();
+    else if (!editing && !quitPrompt) openMenu();
+  } else if (!menuOpen && !editing && !quitPrompt) {
+    if (padPressed & (1 << FH_PAD_JUMP)) fhCheatsRequest(FH_CHEAT_LEAP);
+    if (padPressed & (1 << FH_PAD_SPEED)) fhFunCycleSpeed();
+    if (padPressed & (1 << FH_PAD_SAVE)) fhQuickRequest(FH_QUICK_SAVE);
+  }
   auto* window = SDL_GetKeyboardFocus();
   if (!window || editing || menuOpen || quitPrompt || !enabled) {
     contactCount = 0;
@@ -224,6 +250,10 @@ extern "C" void fhTouchUpdate(void) {
   for (int d = 0; d < deviceCount; ++d) {
     int count = 0;
     auto** fingers = SDL_GetTouchFingers(devices[d], &count);
+    if (count > 0 && touchHidden()) {
+      padActive = false;
+      releaseGuard = true;
+    }
     for (int f = 0; f < count && contactCount < static_cast<int>(contacts.size()); ++f) {
       auto& finger = *fingers[f];
       int selected = -1;
@@ -317,6 +347,14 @@ void cancel() {
   fhFunSetClock(previousClock);
   quick = previousQuick;
   fhHapticsConfigure(previousRumble, previousTaps);
+  padHides = previousPadHides;
+  fhPadListen(-1);
+  bool padChanged = false;
+  for (int i = 0; i < FH_PAD_COUNT; ++i) {
+    padChanged |= fhPadStored(i) != previousPad[static_cast<size_t>(i)];
+    fhPadStore(i, previousPad[static_cast<size_t>(i)]);
+  }
+  if (padChanged) fhPadApply();
   gyro = previousGyro;
   gyroInvert = previousGyroInvert;
   gyroSpeed = previousGyroSpeed;
@@ -566,7 +604,7 @@ void beginPanel(const char* id, const char* title, float width, ImVec2 size, flo
   ImGui::SetNextWindowSize(ImVec2(std::min(width * scale, size.x * .94f), std::min(460 * scale, size.y * .96f)));
   ImGui::Begin(id, nullptr, panelFlags);
   ImGui::TextUnformatted(title);
-  ImGui::BeginChild("Fields", ImVec2(0, -(saveFailed ? 90 : 60) * scale));
+  ImGui::BeginChild("Fields", ImVec2(0, -(saveFailed ? 90 : 60) * scale), ImGuiChildFlags_NavFlattened);
 }
 void endPanel(float scale) {
   ImGui::EndChild();
@@ -612,6 +650,8 @@ extern "C" void fhTouchDraw(void) {
   const float unit = std::min(size.x, size.y);
   if (unit <= 0) return;
   const float scale = std::clamp(unit / 480.f, .75f, 3.f);
+  if (menuOpen && fhPadListening() < 0) io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+  else io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableGamepad;
   static const ImGuiStyle baseStyle = [] {
     ImGuiStyle style = ImGui::GetStyle();
     style.WindowPadding = ImVec2(14, 14);
@@ -642,7 +682,7 @@ extern "C" void fhTouchDraw(void) {
   io.FontGlobalScale = scale * 16.25f / font->FontSize;
   auto* background = ImGui::GetBackgroundDrawList();
   if (fhTouchMenuOpen()) background->AddRectFilled(ImVec2(0, 0), size, IM_COL32(10, 17, 28, 255));
-  else if (enabled) {
+  else if (enabled && !touchHidden()) {
     drawControls(background, ImVec2(0, 0), size, false);
     drawQuick(background, ImVec2(0, 0), size, false);
   }
@@ -728,7 +768,7 @@ extern "C" void fhTouchDraw(void) {
     ImGui::SetNextWindowSize(ImVec2(panelWidth, size.y));
     ImGui::Begin("Control layout", nullptr, panelFlags);
     ImGui::TextUnformatted(text("Edit controls", "Modifier les boutons"));
-    if (ImGui::BeginChild("Layout fields", ImVec2(0, -(saveFailed ? 90 : 60) * scale))) {
+    if (ImGui::BeginChild("Layout fields", ImVec2(0, -(saveFailed ? 90 : 60) * scale), ImGuiChildFlags_NavFlattened)) {
       ImGui::SetNextItemWidth(-FLT_MIN);
       if (ImGui::BeginCombo("##Control", editableLabel(selected))) {
         for (int i = 0; i < controlCount; ++i)
@@ -753,7 +793,7 @@ extern "C" void fhTouchDraw(void) {
     ImGui::SetNextWindowSize(ImVec2(std::min(440 * scale, size.x * .94f), std::min(460 * scale, size.y * .94f)));
     ImGui::Begin("Cheat settings", nullptr, panelFlags);
     ImGui::TextUnformatted(text("Cheats", "Triches"));
-    if (ImGui::BeginChild("Cheat fields", ImVec2(0, -(saveFailed ? 90 : 60) * scale))) {
+    if (ImGui::BeginChild("Cheat fields", ImVec2(0, -(saveFailed ? 90 : 60) * scale), ImGuiChildFlags_NavFlattened)) {
       cheat(text("Infinite health", "Vie infinie"), FH_CHEAT_HEALTH, scale);
       cheat(text("Infinite magic", "Magie infinie"), FH_CHEAT_MAGIC, scale);
       cheat(text("Unlimited items", "Objets illimités"), FH_CHEAT_ITEMS, scale);
@@ -775,7 +815,7 @@ extern "C" void fhTouchDraw(void) {
     ImGui::SetNextWindowSize(ImVec2(std::min(460 * scale, size.x * .94f), std::min(460 * scale, size.y * .94f)));
     ImGui::Begin("Fun settings", nullptr, panelFlags);
     ImGui::TextUnformatted(text("Fun", "S'amuser"));
-    if (ImGui::BeginChild("Fun fields", ImVec2(0, -(saveFailed ? 90 : 60) * scale))) {
+    if (ImGui::BeginChild("Fun fields", ImVec2(0, -(saveFailed ? 90 : 60) * scale), ImGuiChildFlags_NavFlattened)) {
       const float gap = ImGui::GetStyle().ItemSpacing.x;
       const float half = (ImGui::GetContentRegionAvail().x - gap) / 2.f;
       const float quarter = (ImGui::GetContentRegionAvail().x - gap * 3) / 4.f;
@@ -812,7 +852,7 @@ extern "C" void fhTouchDraw(void) {
     ImGui::SetNextWindowSize(ImVec2(std::min(660 * scale, size.x * .94f), std::min(460 * scale, size.y * .94f)));
     ImGui::Begin("Teleport settings", nullptr, panelFlags);
     ImGui::TextUnformatted(text("Teleport", "Téléportation"));
-    if (ImGui::BeginChild("Zone fields", ImVec2(0, -(saveFailed ? 90 : 60) * scale))) {
+    if (ImGui::BeginChild("Zone fields", ImVec2(0, -(saveFailed ? 90 : 60) * scale), ImGuiChildFlags_NavFlattened)) {
       const float third = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 2) / 3.f;
       ImGui::PushTextWrapPos(0.f);
       ImGui::TextDisabled("%s", text("A zone lights up after you have walked there. Tap twice to leave.",
@@ -899,6 +939,37 @@ extern "C" void fhTouchDraw(void) {
     ImGui::SameLine();
     if (ImGui::Button(text("Back", "Retour"), ImVec2(third, 40 * scale))) page = Page::Main;
     endPanel(scale);
+  } else if (menuOpen && page == Page::Pad) {
+    beginPanel("Pad settings", text("Gamepad", "Manette"), 660, size, scale);
+    const bool connected = fhPadConnected() != 0;
+    const int listening = fhPadListening();
+    ImGui::PushTextWrapPos(0.f);
+    if (!connected) ImGui::TextDisabled("%s", text("Connect a Bluetooth or USB gamepad.", "Connecte une manette en Bluetooth ou en USB."));
+    else if (listening >= 0) ImGui::TextColored(ImVec4(1.f, .71f, .28f, 1.f), "%s", text("Press the button to use.", "Appuie sur la touche à utiliser."));
+    else ImGui::TextDisabled("%s", text("Tap an action, then press a gamepad button.", "Touche une action, puis appuie sur une touche de la manette."));
+    ImGui::PopTextWrapPos();
+    const std::array<const char*, FH_PAD_COUNT> names{"A", "B", "X", "Y", "Z", "Start", "L", "R", text("Jump", "Saut"),
+                                                      text("Speed", "Vitesse"), text("Quick save", "Sauv. rapide"), "Menu"};
+    const float third = columns(3);
+    ImGui::BeginDisabled(!connected);
+    for (int i = 0; i < FH_PAD_COUNT; ++i) {
+      if (i % 3) ImGui::SameLine();
+      const bool armed = listening == i;
+      if (armed) amber();
+      const std::string value = std::string(names[static_cast<size_t>(i)]) + " : " + (armed ? "..." : fhPadLabel(i)) + "##pad" + std::to_string(i);
+      if (ImGui::Button(value.c_str(), ImVec2(third, 44 * scale))) fhPadListen(armed ? -1 : i);
+      if (armed) ImGui::PopStyleColor(3);
+    }
+    if (ImGui::Button(text("Default buttons", "Touches d'origine"), ImVec2(third, 44 * scale))) fhPadReset();
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (onOff(text("Hide touch buttons", "Cacher le tactile"), padHides, third, scale)) padHides = !padHides;
+    ImGui::SameLine();
+    if (ImGui::Button(text("Back", "Retour"), ImVec2(third, 44 * scale))) {
+      fhPadListen(-1);
+      page = Page::Main;
+    }
+    endPanel(scale);
   } else if (menuOpen && page == Page::Motion) {
     beginPanel("Motion settings", text("Vibration and gyroscope", "Vibrations et gyroscope"), 460, size, scale);
     const float half = columns(2);
@@ -951,20 +1022,20 @@ extern "C" void fhTouchDraw(void) {
                                    "Reprendre te ramène au même endroit. Ce que tu as fait depuis est perdu."));
     ImGui::PopTextWrapPos();
     struct Entry { const char* name; Page target; };
-    const std::array<Entry, 5> entries{{{text("Cheats", "Triches"), Page::Cheats}, {text("Fun", "S'amuser"), Page::Fun},
+    const std::array<Entry, 6> entries{{{text("Cheats", "Triches"), Page::Cheats}, {text("Fun", "S'amuser"), Page::Fun},
                                         {text("Controls", "Commandes"), Page::Controls},
                                         {text("Camera and picture", "Caméra, image, son"), Page::Picture},
-                                        {text("Motion", "Vibrations et gyro"), Page::Motion}}};
+                                        {text("Motion", "Vibrations et gyro"), Page::Motion},
+                                        {text("Gamepad", "Manette"), Page::Pad}}};
     for (size_t i = 0; i < entries.size(); ++i) {
       if (i % 2) ImGui::SameLine();
-      if (ImGui::Button(entries[i].name, ImVec2(half, 52 * scale))) {
+      if (ImGui::Button(entries[i].name, ImVec2(half, 48 * scale))) {
         page = entries[i].target;
         confirmAction = 0;
         confirmLoad = false;
       }
     }
-    ImGui::SameLine();
-    if (ImGui::Button(text("Launcher", "Launcher"), ImVec2(half, 52 * scale))) quitPrompt = true;
+    if (ImGui::Button(text("Launcher", "Launcher"), ImVec2(-FLT_MIN, 44 * scale))) quitPrompt = true;
     endPanel(scale);
   }
   if (quitPrompt && !ImGui::IsPopupOpen("Return to launcher?")) ImGui::OpenPopup("Return to launcher?");

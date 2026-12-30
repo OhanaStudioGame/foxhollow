@@ -27,6 +27,8 @@ extern "C" void fhHapticsApply(void) {
   PADSetRumbleIntensity(0, levels[rumble], levels[rumble]);
 }
 
+extern "C" void fhHapticsRefresh(void) { applied = -1; }
+
 extern "C" void fhHapticsTap(void) {
   if (buttons && gRumbleTimer <= 0.f) aurora::device::rumble(26000, 26000, 14);
 }

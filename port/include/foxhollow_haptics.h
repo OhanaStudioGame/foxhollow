@@ -11,6 +11,7 @@ void fhHapticsConfigure(int rumble, int buttons);
 int fhHapticsRumble(void);
 int fhHapticsButtons(void);
 void fhHapticsApply(void);
+void fhHapticsRefresh(void);
 void fhHapticsTap(void);
 void fhHapticsStop(void);
 

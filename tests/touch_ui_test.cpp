@@ -187,7 +187,7 @@ int main(int argc, char**) {
       assert(rect.GetHeight() >= 40 * std::clamp(std::min(size.x, size.y) / 480.f, .75f, 3.f));
     }
     assert(items.at("Launcher").Max.y < items.at("Cancel").Min.y);
-    for (const char* name : {"Camera and picture", "Motion", "Controls"}) {
+    for (const char* name : {"Camera and picture", "Motion", "Controls", "Gamepad"}) {
       click(name);
       assert(items.at("Back").Max.y < items.at("Cancel").Min.y);
       click("Back");
@@ -276,6 +276,18 @@ int main(int argc, char**) {
   assert(fhQuickTake() == FH_QUICK_NONE);
   click("Confirm load");
   assert(!fhTouchMenuOpen() && fhQuickTake() == FH_QUICK_LOAD);
+  stubPad = 1;
+  click("Menu"); click("Gamepad"); click("Jump : R1##pad8");
+  assert(stubListen == FH_PAD_JUMP);
+  stubBindings[FH_PAD_JUMP] = 3;
+  click("Cancel");
+  assert(stubBindings[FH_PAD_JUMP] == 9 && stubListen == -1);
+  stubBindings[FH_PAD_SAVE] = 7;
+  click("Menu"); click("Save controls");
+  stubBindings[FH_PAD_SAVE] = -1;
+  fhTouchInit(directory); frame(); frame();
+  assert(stubBindings[FH_PAD_SAVE] == 7);
+  stubPad = 0;
   FhZonePoint point{1, 2, 3, 0, 0, {}};
   fhZonesTrack(0, 0);
   fhZonesVisit(0, &point);
