@@ -15614,6 +15614,23 @@ static void playerPlaceAt(GameObject* obj, const Vec3f* position);
 
 static f32 gPlayerFlightCeiling;
 
+static int playerCanKeepFlying(GameObject* obj) {
+    PlayerState* inner = obj->extra;
+    return (fhFunGet() & FH_FUN_FLY) != 0 && inner->baddie.controlMode == 2 && inner->heldObj == NULL &&
+           inner->focusObject == NULL && inner->curAnimId != 0x44 && getCurSeqNo() == 0 &&
+           (obj->objectFlags & OBJECT_OBJFLAG_PARENT_SLACK) == 0 && obj->anim.parent == NULL && !warpIsPending();
+}
+
+static void playerStopFlight(GameObject* obj) {
+    PlayerState* inner = obj->extra;
+    fhFunSetFlying(0);
+    inner->fallFrames = 10;
+    inner->groundRefY = obj->anim.worldPosY;
+    inner->fallThresholdY = obj->anim.worldPosY - 10.0f;
+    inner->prevWorldPosY = obj->anim.worldPosY;
+    obj->anim.velocityY = 0.0f;
+}
+
 static void playerToggleFlight(GameObject* obj) {
     TrackGroundHit** hits;
     if (fhFunFlying()) {
@@ -15621,7 +15638,7 @@ static void playerToggleFlight(GameObject* obj) {
         int i;
         for (i = 0; i < count; i++) {
             if (hits[i]->normalY > 0.6f && hits[i]->height < obj->anim.localPosY + 5.0f) {
-                fhFunSetFlying(0);
+                playerStopFlight(obj);
                 return;
             }
         }
@@ -15663,8 +15680,8 @@ static int playerUpdateFlight(GameObject* obj) {
     if (!fhFunFlying()) {
         return 0;
     }
-    if ((fhFunGet() & FH_FUN_FLY) == 0 || !playerCanLeap(obj) || obj->anim.parent != NULL) {
-        fhFunSetFlying(0);
+    if (!playerCanKeepFlying(obj)) {
+        playerStopFlight(obj);
         return 0;
     }
     if (length > 1.0f) {
