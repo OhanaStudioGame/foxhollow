@@ -7,6 +7,7 @@
 #include "main/mapEventTypes.h"
 #include "main/mldf_fileid.h"
 #include "main/shader.h"
+#include "main/dll/savegame_env.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -23,6 +24,9 @@ extern int gObjSeqToObjIdMax;
 extern int* gObjFileOffsetTable;
 extern int gObjFileCount;
 extern MapEventInterface** gMapEventInterface;
+extern uintptr_t gShaderMapRomBuffers[];
+extern f32 gMapBlockWorldSize;
+int getDataFileSize(int id);
 int fileLoadToBufferOffset(int id, void* buffer, int offset, int size);
 
 static const unsigned char sMaps[] = {7,  8,  18, 11, 10, 23, 24, 25, 19, 27, 14, 29, 12, 15, 16, 50, 13,
@@ -58,6 +62,151 @@ static int objectCode(int object) {
   return sCodes[object];
 }
 
+typedef struct Bounds {
+  s16 minX, maxX, minZ, maxZ;
+  s8 originX, originZ;
+} Bounds;
+
+enum { ARRIVE_LANDING = 1, ARRIVE_PASSAGE, ARRIVE_SAVE, ARRIVE_WARP, ARRIVE_MARK, ARRIVE_ITEM, WARP_LIMIT = 128 };
+
+static u8 sWarps[WARP_LIMIT * 16] __attribute__((aligned(32)));
+static int sWarpCount = -1;
+
+static int mapAt(f32 x, f32 z, int layer) {
+  const Bounds* bounds = (const Bounds*)gShaderMapRomBuffers[1];
+  const s8* layers = (const s8*)gShaderMapRomBuffers[3];
+  const u8* cells = (const u8*)gShaderMapRomBuffers[4];
+  const int cellX = (int)floorf(x / gMapBlockWorldSize);
+  const int cellZ = (int)floorf(z / gMapBlockWorldSize);
+  int map;
+  for (map = 0; map < 128; map++) {
+    const Bounds* b = &bounds[map];
+    if (layers[map] == layer && cellX >= b->minX && cellX <= b->maxX && cellZ >= b->minZ && cellZ <= b->maxZ) {
+      const int index = (cellX - b->minX) + (cellZ - b->minZ) * (b->maxX - b->minX + 1);
+      if ((cells[map * 64 + (index >> 3)] >> (index & 7)) & 1) {
+        return map;
+      }
+    }
+  }
+  return -1;
+}
+
+static void arrive(int map, int kind, f32 x, f32 y, f32 z, int layer, int angle) {
+  FhZonePoint point;
+  SaveGameEnvState environment;
+  const int rank = fhZonesRank(map);
+  if (rank < 0 || !isfinite(x) || !isfinite(z) || fabsf(x) > 1e6f || fabsf(z) > 1e6f || mapAt(x, z, layer) != map) {
+    return;
+  }
+  memset(&environment, 0, sizeof(environment));
+  environment.skyEnvfxActIds[0] = environment.skyEnvfxActIds[1] = -1;
+  environment.cloudActionEnvfxActId = environment.sky2EnvfxActId = -1;
+  environment.cloudEnvfxActIds[0] = environment.cloudEnvfxActIds[1] = environment.cloudEnvfxActIds[2] = -1;
+  environment.cloudStationary[0] = environment.cloudStationary[1] = environment.cloudStationary[2] = -1;
+  environment.envFlags = 9;
+  point.x = x;
+  point.y = y;
+  point.z = z;
+  point.layer = layer;
+  point.angle = angle;
+  memcpy(point.env, &environment, sizeof(point.env));
+  fhZonesSetArrival(fhZonesFind(map), rank * 10 + kind, &point);
+}
+
+static void arriveByWarp(int warp, int kind, int onlyZone) {
+  const u8* p = sWarps + warp * 16;
+  f32 x, z;
+  int layer, map;
+  if (warp <= 0 || warp >= sWarpCount) {
+    return;
+  }
+  x = fhReadBEF32(p);
+  z = fhReadBEF32(p + 8);
+  layer = fhReadBES16(p + 12);
+  if (!isfinite(x) || !isfinite(z) || fabsf(x) > 1e6f || fabsf(z) > 1e6f) {
+    return;
+  }
+  map = mapAt(x, z, layer);
+  if (map >= 0 && (onlyZone < 0 || fhZonesFind(map) == onlyZone)) {
+    arrive(map, kind, x, fhReadBEF32(p + 4), z, layer, (s8)fhReadBES16(p + 14));
+  }
+}
+
+static void loadWarps(void) {
+  int size = getDataFileSize(MLDF_FILEID_WARPTAB_BIN);
+  int warp;
+  size = size > (int)sizeof(sWarps) ? (int)sizeof(sWarps) : size & ~15;
+  sWarpCount = 0;
+  if (size <= 0) {
+    return;
+  }
+  fileLoadToBufferOffset(MLDF_FILEID_WARPTAB_BIN, sWarps, 0, size);
+  sWarpCount = size / 16;
+  arriveByWarp(0x77, ARRIVE_LANDING, fhZonesFind(19));
+  arriveByWarp(0x78, ARRIVE_LANDING, fhZonesFind(13));
+  arriveByWarp(0x63, ARRIVE_LANDING, fhZonesFind(12));
+  arriveByWarp(0x79, ARRIVE_LANDING, fhZonesFind(2));
+  arriveByWarp(0x6C, ARRIVE_LANDING, fhZonesFind(7));
+  for (warp = 1; warp < sWarpCount; warp++) {
+    arriveByWarp(warp, ARRIVE_WARP, -1);
+  }
+}
+
+static void findArrivals(int map, const u8* data, size_t size) {
+  const Bounds* bounds = (const Bounds*)gShaderMapRomBuffers[1] + map;
+  const f32 originX = gMapBlockWorldSize * (f32)(bounds->minX + bounds->originX);
+  const f32 originZ = gMapBlockWorldSize * (f32)(bounds->minZ + bounds->originZ);
+  const int layer = ((const s8*)gShaderMapRomBuffers[3])[map];
+  const int zone = fhZonesFind(map);
+  size_t position = 0;
+  if (zone < 0 || layer == -128) {
+    return;
+  }
+  while (position + 0x18 <= size) {
+    const u8* p = data + position;
+    const size_t step = (size_t)p[2] * 4;
+    const f32 x = fhReadBEF32(p + 8) + originX;
+    const f32 y = fhReadBEF32(p + 12);
+    const f32 z = fhReadBEF32(p + 16) + originZ;
+    size_t command;
+    if (step < 0x18 || position + step > size) {
+      return;
+    }
+    switch (objectCode(fhReadBES16(p))) {
+    case 240:
+      if (step >= 0x1C) {
+        arriveByWarp((s8)p[0x19], ARRIVE_PASSAGE, zone);
+      }
+      break;
+    case 287:
+      if (step >= 0x22) {
+        arriveByWarp((s8)p[0x21], ARRIVE_PASSAGE, zone);
+      }
+      break;
+    case 294:
+      for (command = 0x18; command < 0x38 && command + 4 <= step; command += 4) {
+        const u8* c = p + command;
+        if (c[1] == 0x1F && (c[3] & 1) == 0) {
+          arrive(map, ARRIVE_SAVE, x, y, z, layer, step > 0x3D ? (s8)p[0x3D] : 0);
+        } else if (c[1] == 0x23 && (c[2] == 0 || c[2] == 3)) {
+          arrive(map, ARRIVE_MARK, x, y, z, layer, step > 0x3D ? (s8)p[0x3D] : 0);
+        }
+      }
+      break;
+    case 230:
+      arrive(map, ARRIVE_MARK, x, y, z, layer, 0);
+      break;
+    case 280:
+    case 291:
+      arrive(map, ARRIVE_ITEM, x, y + 5.0f, z, layer, 0);
+      break;
+    default:
+      break;
+    }
+    position += step;
+  }
+}
+
 static void scan(int map) {
   char path[96];
   DVDFileInfo file;
@@ -82,6 +231,7 @@ static void scan(int map) {
       const int status = inflate(&stream, Z_FINISH);
       if (status == Z_STREAM_END) {
         fhProgressParse(map, groupFor(map), data, stream.total_out, objectCode);
+        findArrivals(map, data, stream.total_out);
       } else {
         fprintf(stderr, "[foxhollow] progress: %s could not be read (%d)\n", path, status);
       }
@@ -148,6 +298,7 @@ static void locate(int map, const float position[3], const float camera[3]) {
 void fhProgressUpdate(int map, const float position[3], const float camera[3], float frames) {
   if (sNext < 0) {
     fhProgressReset();
+    loadWarps();
     sNext = 0;
   }
   if (sNext < (int)sizeof(sMaps)) {

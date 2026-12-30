@@ -55,6 +55,10 @@ std::array<int, FH_PAD_COUNT> previousPad{};
 bool touchHidden() { return padHides && padActive && fhPadConnected(); }
 void openMenu();
 void cancel();
+void setFun(int flags) {
+  fhFunSet(flags);
+  fhZonesOpenAll(fhFunGet() & FH_FUN_ZONES);
+}
 bool gyro = true, gyroInvert = false;
 float gyroSpeed = 1.f;
 void applyGyro() { fhGyroConfigure(gyro, gyroSpeed, gyroInvert); }
@@ -211,7 +215,7 @@ extern "C" void fhTouchInit(const char* userPath) {
     deadzone = std::clamp(d, 0.f, .5f);
     sensitivity = std::clamp(s, .5f, 2.f);
     fhCheatsSet(data.value("cheats", 0));
-    fhFunSet(loadedFun);
+    setFun(loadedFun);
     fhFunSetClock(loadedClock);
     snapshot();
   } catch (const nlohmann::json::exception&) {}
@@ -348,7 +352,7 @@ void cancel() {
   deadzone = previousDeadzone;
   sensitivity = previousSensitivity;
   fhCheatsSet(previousCheats);
-  fhFunSet(previousFun);
+  setFun(previousFun);
   fhFunSetClock(previousClock);
   quick = previousQuick;
   fhHapticsConfigure(previousRumble, previousTaps);
@@ -430,7 +434,7 @@ void fun(const char* name, int flag, float width, float scale) {
   const bool on = (fhFunGet() & flag) != 0;
   toggled(on);
   const std::string value = std::string(name) + (on ? text(": on", " : oui") : text(": off", " : non"));
-  if (ImGui::Button(value.c_str(), ImVec2(width, 48 * scale))) fhFunSet(fhFunGet() ^ flag);
+  if (ImGui::Button(value.c_str(), ImVec2(width, 48 * scale))) setFun(fhFunGet() ^ flag);
   if (on) ImGui::PopStyleColor(3);
 }
 void clockChoice(const char* name, int clock, float width, float scale) {
@@ -905,8 +909,8 @@ extern "C" void fhTouchDraw(void) {
     if (ImGui::BeginChild("Zone fields", ImVec2(0, -(saveFailed ? 90 : 60) * scale), ImGuiChildFlags_NavFlattened)) {
       const float third = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 2) / 3.f;
       ImGui::PushTextWrapPos(0.f);
-      ImGui::TextDisabled("%s", text("A zone lights up after you have walked there. Tap twice to leave.",
-                                     "Une zone s'allume après y être passé à pied. Touche deux fois pour partir."));
+      ImGui::TextDisabled("%s", text("Tap a zone twice to leave. Make a quick save first.",
+                                     "Touche une zone deux fois pour partir. Fais une sauvegarde rapide avant."));
       ImGui::PopTextWrapPos();
       for (int zone = 0; zone < FH_ZONE_COUNT; ++zone) {
         const bool armed = confirmZone == zone;
@@ -931,6 +935,7 @@ extern "C" void fhTouchDraw(void) {
       }
       ImGui::SameLine();
       if (ImGui::Button(text("Back to fun", "Retour"), ImVec2(third, 44 * scale))) page = Page::Fun;
+      fun(text("Open every zone", "Débloquer toutes les zones"), FH_FUN_ZONES, -FLT_MIN, scale);
     }
     ImGui::EndChild();
     footer(scale);

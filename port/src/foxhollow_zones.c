@@ -30,6 +30,9 @@ static const Zone sZones[FH_ZONE_COUNT] = {
 
 static FhZonePoint sPoints[FH_ZONE_SLOTS][FH_ZONE_COUNT];
 static unsigned char sKnown[FH_ZONE_SLOTS][FH_ZONE_COUNT];
+static FhZonePoint sArrivals[FH_ZONE_COUNT];
+static int sScores[FH_ZONE_COUNT];
+static int sOpenAll;
 static char sPath[1024];
 static int sSlot = -1;
 static int sUnlocked;
@@ -170,8 +173,29 @@ void fhZonesVisit(int zone, const FhZonePoint* point) {
   save();
 }
 
+int fhZonesRank(int map) {
+  const int zone = fhZonesFind(map);
+  int i;
+  for (i = 0; zone >= 0 && i < 3; i++) {
+    if (sZones[zone].maps[i] == map) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+void fhZonesOpenAll(int open) { sOpenAll = open != 0; }
+
+void fhZonesSetArrival(int zone, int score, const FhZonePoint* point) {
+  if (validZone(zone) && score > 0 && validPoint(point) && (sScores[zone] == 0 || score < sScores[zone])) {
+    sArrivals[zone] = *point;
+    sScores[zone] = score;
+  }
+}
+
 int fhZonesAvailable(int zone) {
-  return validZone(zone) && sSlot >= 0 && (sKnown[sSlot][zone] || fhZonesWarp(zone) != 0);
+  return validZone(zone) && sSlot >= 0 &&
+         (sKnown[sSlot][zone] || fhZonesWarp(zone) != 0 || (sOpenAll && sScores[zone] != 0));
 }
 
 void fhZonesRequest(int zone) {
@@ -187,9 +211,16 @@ int fhZonesTake(void) {
 }
 
 int fhZonesPoint(int zone, FhZonePoint* point) {
-  if (!validZone(zone) || sSlot < 0 || !sKnown[sSlot][zone]) {
+  if (!validZone(zone) || sSlot < 0) {
     return 0;
   }
-  *point = sPoints[sSlot][zone];
-  return 1;
+  if (sKnown[sSlot][zone]) {
+    *point = sPoints[sSlot][zone];
+    return 1;
+  }
+  if (sOpenAll && sScores[zone] != 0) {
+    *point = sArrivals[zone];
+    return 1;
+  }
+  return 0;
 }

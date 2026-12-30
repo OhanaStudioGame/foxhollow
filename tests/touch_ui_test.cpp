@@ -300,13 +300,17 @@ int main(int argc, char**) {
   fhZonesVisit(0, &point);
   click("Menu"); click("Fun"); click("Teleport"); click("Cape Claw");
   assert(!items.contains("Go!"));
+  assert(items.at("Open every zone: off").Max.y < items.at("Cancel").Min.y);
+  fhZonesSetArrival(8, 1, &point);
+  click("Open every zone: off"); click("Cape Claw");
+  assert(items.contains("Go!"));
   click("ThornTail Hollow");
   assert(fhZonesTake() == -1);
   click("Go!");
   assert(fhZonesTake() == 0 && !fhTouchMenuOpen());
   click("Menu"); click("Fun"); click("Fast run: off"); click("One-hit kills: off"); click("Morning"); click("Save controls");
   fhFunSet(0); fhFunSetClock(0); fhTouchInit(directory); frame(); frame();
-  assert(fhFunGet() == (FH_FUN_RUN | FH_FUN_STRIKE) && fhFunGetClock() == FH_CLOCK_MORNING);
+  assert(fhFunGet() == (FH_FUN_RUN | FH_FUN_STRIKE | FH_FUN_ZONES) && fhFunGetClock() == FH_CLOCK_MORNING);
   const auto originalMenu = center("Menu");
   edit(); dragMenu(); click("Cancel");
   assert(std::abs(center("Menu").x - originalMenu.x) < 1.f);
