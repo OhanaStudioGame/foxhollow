@@ -5,6 +5,7 @@
 #include "foxhollow_zones.h"
 #include "foxhollow_gyro.h"
 #include "foxhollow_gamepad.h"
+#include "foxhollow_progress.h"
 #include "foxhollow_haptics.h"
 #include "foxhollow_quicksave.h"
 #include "foxhollow_settings.h"
@@ -43,10 +44,11 @@ const fh::touch::Control& defaultControl(int index) {
 }
 bool editing = false;
 bool menuOpen = false;
-enum class Page { Main, Cheats, Fun, Zones, Controls, Picture, Motion, Pad };
+enum class Page { Main, Cheats, Fun, Zones, Controls, Picture, Motion, Pad, Progress };
 Page page = Page::Main;
 int confirmZone = -1;
 bool confirmLoad = false;
+int previousRadar = 0;
 bool padHides = true, previousPadHides = true;
 bool padActive = false;
 std::array<int, FH_PAD_COUNT> previousPad{};
@@ -97,6 +99,7 @@ void snapshot() {
   previousTaps = fhHapticsButtons();
   previousGyro = gyro;
   previousPadHides = padHides;
+  previousRadar = fhRadarEnabled();
   for (int i = 0; i < FH_PAD_COUNT; ++i) previousPad[static_cast<size_t>(i)] = fhPadStored(i);
   previousGyroInvert = gyroInvert;
   previousGyroSpeed = gyroSpeed;
@@ -114,6 +117,7 @@ bool save() {
   data["clock"] = fhFunGetClock();
   data["rumble"] = fhHapticsRumble();
   data["taps"] = fhHapticsButtons();
+  data["radar"] = fhRadarEnabled();
   data["padHides"] = padHides ? 1 : 0;
   data["pad"] = nlohmann::json::array();
   for (int i = 0; i < FH_PAD_COUNT; ++i) data["pad"].push_back(fhPadStored(i));
@@ -191,6 +195,7 @@ extern "C" void fhTouchInit(const char* userPath) {
     const bool loadedGyroInvert = data.value("gyroInvert", 0) != 0;
     const float loadedGyroSpeed = data.value("gyroSpeed", 1.f);
     if (!std::isfinite(loadedGyroSpeed)) return;
+    fhRadarEnable(data.value("radar", 0));
     padHides = data.value("padHides", 1) != 0;
     if (data.contains("pad") && data.at("pad").size() == FH_PAD_COUNT)
       for (int i = 0; i < FH_PAD_COUNT; ++i) fhPadStore(i, data.at("pad").at(static_cast<size_t>(i)).get<int>());
@@ -348,6 +353,7 @@ void cancel() {
   quick = previousQuick;
   fhHapticsConfigure(previousRumble, previousTaps);
   padHides = previousPadHides;
+  fhRadarEnable(previousRadar);
   fhPadListen(-1);
   bool padChanged = false;
   for (int i = 0; i < FH_PAD_COUNT; ++i) {
@@ -628,6 +634,47 @@ void drawNotice(ImDrawList* draw, ImVec2 size, float scale) {
 }
 }
 
+namespace {
+void drawRadar(ImDrawList* draw, ImVec2 size, float scale) {
+  const FhRadar* radar = fhRadarGet();
+  if (!radar) return;
+  const char* name = radar->category == FH_FIND_CELL ? text("Fuel cell", "Cellule d'énergie")
+                     : radar->category == FH_FIND_BAFOM ? "BafomDad" : text("Magic cave", "Grotte magique");
+  std::string value = std::string(name) + "  " + std::to_string(static_cast<int>(radar->distance / 10.f));
+  if (radar->height > 60.f) value += text(" (above)", " (au-dessus)");
+  if (radar->height < -60.f) value += text(" (below)", " (en dessous)");
+  const float height = 15 * scale;
+  const float width = ImGui::GetFont()->CalcTextSizeA(height, FLT_MAX, 0.f, value.c_str()).x;
+  const ImVec2 center(size.x / 2, size.y * .20f);
+  const float half = width / 2 + 30 * scale;
+  drawPill(draw, center, half, 16 * scale, false, false, .7f);
+  arrow(draw, ImVec2(center.x - half + 20 * scale, center.y), std::sin(radar->angle), -std::cos(radar->angle), 12 * scale,
+        5 * scale, color(255, 181, 71, 1.f));
+  label(draw, value.c_str(), ImVec2(center.x + 12 * scale, center.y), height, color(238, 247, 245, 1.f));
+}
+void progressCell(int category, int group) {
+  int found, total;
+  fhProgressCount(category, group, &found, &total);
+  ImGui::TableNextColumn();
+  if (total == 0) ImGui::TextDisabled("-");
+  else if (found == total) ImGui::TextColored(ImVec4(.50f, .89f, .84f, 1.f), "%d/%d", found, total);
+  else ImGui::Text("%d/%d", found, total);
+}
+void progressLine(int category, const char* name) {
+  int found, total;
+  char missing[512];
+  fhProgressCount(category, -1, &found, &total);
+  fhProgressMissing(category, french, missing, sizeof(missing));
+  if (missing[0]) ImGui::TextWrapped("%s : %d/%d", name, found, total);
+  else ImGui::TextColored(ImVec4(.50f, .89f, .84f, 1.f), "%s : %d/%d", name, found, total);
+  if (missing[0] && category < FH_FIND_SPIRIT) {
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(.62f, .72f, .71f, 1.f));
+    ImGui::TextWrapped("%s : %s", text("Missing", "Il manque"), missing);
+    ImGui::PopStyleColor();
+  }
+}
+}
+
 extern "C" int fhTouchMenuOpen(void) { return menuOpen || editing || quitPrompt; }
 
 extern "C" void fhTouchHandleEvent(const SDL_Event* event) {
@@ -686,7 +733,10 @@ extern "C" void fhTouchDraw(void) {
     drawControls(background, ImVec2(0, 0), size, false);
     drawQuick(background, ImVec2(0, 0), size, false);
   }
-  if (!fhTouchMenuOpen()) drawNotice(background, size, scale);
+  if (!fhTouchMenuOpen()) {
+    drawRadar(background, size, scale);
+    drawNotice(background, size, scale);
+  }
   if (fhSettingsGet(FH_SET_FPS) && !fhTouchMenuOpen()) {
     ImGui::SetNextWindowPos(ImVec2(12 * scale, 12 * scale), ImGuiCond_Always);
     ImGui::SetNextWindowBgAlpha(.65f);
@@ -939,6 +989,71 @@ extern "C" void fhTouchDraw(void) {
     ImGui::SameLine();
     if (ImGui::Button(text("Back", "Retour"), ImVec2(third, 40 * scale))) page = Page::Main;
     endPanel(scale);
+  } else if (menuOpen && page == Page::Progress) {
+    int found, total;
+    fhProgressCount(-1, -1, &found, &total);
+    const bool ready = fhProgressReady() != 0;
+    const std::string title = std::string(text("Progress", "Progression")) +
+                              (ready ? " : " + std::to_string(total ? found * 100 / total : 0) + " %  (" + std::to_string(found) +
+                                           "/" + std::to_string(total) + ")" : "");
+    beginPanel("Progress settings", title.c_str(), 760, size, scale);
+    const float half = columns(2);
+    const float room = ImGui::GetContentRegionAvail().y - 54 * scale;
+    if (!ready) {
+      ImGui::BeginChild("Progress wait", ImVec2(0, room), ImGuiChildFlags_NavFlattened);
+      ImGui::TextWrapped("%s", text("Load your save, play a few seconds, then come back here.",
+                                    "Charge ta partie, joue quelques secondes, puis reviens ici."));
+      ImGui::EndChild();
+    } else {
+      ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(4 * scale, 1.2f * scale));
+      ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6 * scale, 3 * scale));
+      ImGui::BeginChild("Progress zones", ImVec2(half, room), ImGuiChildFlags_NavFlattened);
+      ImGui::SetWindowFontScale(.86f);
+      if (ImGui::BeginTable("zones", 4, ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn("zone", 0, 2.6f);
+        for (const char* name : {"cells", "bafom", "caves"}) ImGui::TableSetupColumn(name, 0, 1.1f);
+        ImGui::TableNextRow();
+        for (const char* name : {text("Zone", "Zone"), text("Cells", "Cellules"), "Bafom", text("Caves", "Grottes")}) {
+          ImGui::TableNextColumn();
+          ImGui::TextDisabled("%s", name);
+        }
+        for (int group = 0; group < FH_FIND_GROUPS; ++group) {
+          int zoneFound, zoneTotal;
+          fhProgressCount(-2, group, &zoneFound, &zoneTotal);
+          for (int category = 0; category < FH_FIND_PLACED; ++category) {
+            int partFound, partTotal;
+            fhProgressCount(category, group, &partFound, &partTotal);
+            zoneTotal += partTotal;
+          }
+          if (zoneTotal == 0) continue;
+          ImGui::TableNextRow();
+          ImGui::TableNextColumn();
+          ImGui::TextUnformatted(group == FH_FIND_OTHER ? text("Passages", "Passages") : fhZonesName(group));
+          for (int category = 0; category < FH_FIND_PLACED; ++category) progressCell(category, group);
+        }
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted("Total");
+        for (int category = 0; category < FH_FIND_PLACED; ++category) progressCell(category, -1);
+        ImGui::EndTable();
+      }
+      ImGui::EndChild();
+      ImGui::SameLine();
+      ImGui::BeginChild("Progress lists", ImVec2(0, room), ImGuiChildFlags_NavFlattened);
+      ImGui::SetWindowFontScale(.86f);
+      progressLine(FH_FIND_SPIRIT, text("Krazoa spirits", "Esprits Krazoa"));
+      progressLine(FH_FIND_STONE, text("SpellStones", "Pierres magiques"));
+      progressLine(FH_FIND_STAFF, text("Staff powers", "Pouvoirs du bâton"));
+      progressLine(FH_FIND_TOKEN, text("Cheat tokens", "Jetons secrets"));
+      progressLine(FH_FIND_MAP, text("Maps", "Cartes"));
+      progressLine(FH_FIND_GEAR, text("Gear", "Équipement"));
+      ImGui::EndChild();
+      ImGui::PopStyleVar(2);
+    }
+    if (onOff(text("Item finder", "Détecteur d'objets"), fhRadarEnabled() != 0, half, scale)) fhRadarEnable(!fhRadarEnabled());
+    ImGui::SameLine();
+    if (ImGui::Button(text("Back", "Retour"), ImVec2(half, 44 * scale))) page = Page::Main;
+    endPanel(scale);
   } else if (menuOpen && page == Page::Pad) {
     beginPanel("Pad settings", text("Gamepad", "Manette"), 660, size, scale);
     const bool connected = fhPadConnected() != 0;
@@ -1022,11 +1137,12 @@ extern "C" void fhTouchDraw(void) {
                                    "Reprendre te ramène au même endroit. Ce que tu as fait depuis est perdu."));
     ImGui::PopTextWrapPos();
     struct Entry { const char* name; Page target; };
-    const std::array<Entry, 6> entries{{{text("Cheats", "Triches"), Page::Cheats}, {text("Fun", "S'amuser"), Page::Fun},
+    const std::array<Entry, 7> entries{{{text("Cheats", "Triches"), Page::Cheats}, {text("Fun", "S'amuser"), Page::Fun},
                                         {text("Controls", "Commandes"), Page::Controls},
                                         {text("Camera and picture", "Caméra, image, son"), Page::Picture},
                                         {text("Motion", "Vibrations et gyro"), Page::Motion},
-                                        {text("Gamepad", "Manette"), Page::Pad}}};
+                                        {text("Gamepad", "Manette"), Page::Pad},
+                                        {text("Progress", "Progression 100 %"), Page::Progress}}};
     for (size_t i = 0; i < entries.size(); ++i) {
       if (i % 2) ImGui::SameLine();
       if (ImGui::Button(entries[i].name, ImVec2(half, 48 * scale))) {
@@ -1035,7 +1151,8 @@ extern "C" void fhTouchDraw(void) {
         confirmLoad = false;
       }
     }
-    if (ImGui::Button(text("Launcher", "Launcher"), ImVec2(-FLT_MIN, 44 * scale))) quitPrompt = true;
+    ImGui::SameLine();
+    if (ImGui::Button(text("Launcher", "Launcher"), ImVec2(half, 48 * scale))) quitPrompt = true;
     endPanel(scale);
   }
   if (quitPrompt && !ImGui::IsPopupOpen("Return to launcher?")) ImGui::OpenPopup("Return to launcher?");

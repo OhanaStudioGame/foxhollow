@@ -4,6 +4,7 @@
 #include "foxhollow_zones.h"
 #include "foxhollow_gyro.h"
 #include "foxhollow_quicksave.h"
+#include "foxhollow_progress.h"
 #include "main/dll/player.h"
 #include "dlls/object_descriptor.h"
 
@@ -15698,6 +15699,14 @@ void playerUpdate(GameObject* obj) {
             return;
         }
         playerUpdateZones(obj);
+        {
+            Camera* view = Camera_GetCurrent();
+            const f32 eye[3] = {view->worldX, view->worldY, view->worldZ};
+            const int cell = obj->anim.parent == NULL && getCurSeqNo() == 0
+                                 ? coordsToMapCell(obj->anim.localPosX, obj->anim.localPosZ)
+                                 : -1;
+            fhProgressUpdate(cell, &obj->anim.localPosX, eye, timeDelta);
+        }
         status->health = fhCheatsRefill(FH_CHEAT_HEALTH, status->health, status->maxHealth);
         status->magic = fhCheatsRefill(FH_CHEAT_MAGIC, status->magic, status->maxMagic);
     }

@@ -1,0 +1,43 @@
+#ifndef FOXHOLLOW_PROGRESS_H_
+#define FOXHOLLOW_PROGRESS_H_
+
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+enum {
+  FH_FIND_CELL, FH_FIND_BAFOM, FH_FIND_CAVE, FH_FIND_STAFF, FH_FIND_TOKEN, FH_FIND_MAP, FH_FIND_GEAR,
+  FH_FIND_SPIRIT, FH_FIND_STONE, FH_FIND_COUNT
+};
+enum { FH_FIND_PLACED = 3, FH_FIND_OTHER = 14, FH_FIND_GROUPS = 15 };
+
+typedef struct FhFind {
+  int category, group, map, offset, object, bit, gate, done;
+} FhFind;
+
+typedef struct FhRadar {
+  int category;
+  float distance, angle, height;
+} FhRadar;
+
+void fhProgressReset(void);
+void fhProgressParse(int map, int group, const unsigned char* data, size_t size, int (*code)(int object));
+void fhProgressRefresh(int (*getBit)(int bit));
+void fhProgressSetReady(int ready);
+int fhProgressReady(void);
+int fhProgressItems(const FhFind** items);
+void fhProgressCount(int category, int group, int* found, int* total);
+void fhProgressMissing(int category, int french, char* out, size_t capacity);
+int fhRadarEnabled(void);
+void fhRadarEnable(int enabled);
+void fhRadarSet(const FhRadar* target);
+const FhRadar* fhRadarGet(void);
+void fhProgressUpdate(int map, const float position[3], const float camera[3], float frames);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

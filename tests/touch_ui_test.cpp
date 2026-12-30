@@ -1,6 +1,7 @@
 #include "foxhollow_touch.h"
 #include "foxhollow_cheats.h"
 #include "foxhollow_zones.h"
+#include "foxhollow_progress.h"
 #include "foxhollow_quicksave.h"
 #include "foxhollow_settings.h"
 #include "comfort_stubs.h"
@@ -187,7 +188,7 @@ int main(int argc, char**) {
       assert(rect.GetHeight() >= 40 * std::clamp(std::min(size.x, size.y) / 480.f, .75f, 3.f));
     }
     assert(items.at("Launcher").Max.y < items.at("Cancel").Min.y);
-    for (const char* name : {"Camera and picture", "Motion", "Controls", "Gamepad"}) {
+    for (const char* name : {"Camera and picture", "Motion", "Controls", "Gamepad", "Progress"}) {
       click(name);
       assert(items.at("Back").Max.y < items.at("Cancel").Min.y);
       click("Back");
@@ -276,6 +277,12 @@ int main(int argc, char**) {
   assert(fhQuickTake() == FH_QUICK_NONE);
   click("Confirm load");
   assert(!fhTouchMenuOpen() && fhQuickTake() == FH_QUICK_LOAD);
+  fhProgressSetReady(1);
+  click("Menu"); click("Progress"); click("Item finder: off"); click("Save controls");
+  fhRadarEnable(0); fhTouchInit(directory); frame(); frame();
+  assert(fhRadarEnabled());
+  click("Menu"); click("Progress"); click("Item finder: on"); click("Save controls");
+  assert(!fhRadarEnabled());
   stubPad = 1;
   click("Menu"); click("Gamepad"); click("Jump : R1##pad8");
   assert(stubListen == FH_PAD_JUMP);
