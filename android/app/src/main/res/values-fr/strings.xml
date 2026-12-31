@@ -101,6 +101,10 @@
   <string name="textures_enabled">Utiliser les textures HD</string>
   <string name="textures_enabled_hint">Coupe-les si le jeu ralentit</string>
   <string name="textures_invalid">Aucune texture utilisable. Le pack doit être un .zip avec des fichiers tex1_ en PNG ou DDS.</string>
+  <string name="textures_not_zip">Ce fichier n’est pas un vrai .zip (peut-être un .rar ou un .7z).</string>
+  <string name="textures_damaged">Ce .zip est incomplet ou abîmé. Télécharge-le à nouveau.</string>
+  <string name="textures_locked">Ce .zip est protégé par un mot de passe.</string>
+  <string name="textures_method">Ce .zip utilise une compression non prise en charge (n° %1$d). Décompresse-le, puis refais un .zip normal.</string>
   <string name="textures_space">Pas assez d’espace libre pour ce pack.</string>
   <string name="free_camera">Caméra libre à 360°</string>
   <string name="free_camera_hint">Glisse sur l’écran ou stick droit. L recentre, L + stick C ouvre les objets</string>

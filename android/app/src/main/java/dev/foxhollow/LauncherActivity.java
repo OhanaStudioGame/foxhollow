@@ -317,12 +317,12 @@ public final class LauncherActivity extends Activity {
         texturesProgress = getString(R.string.textures_progress, 0, 0);
         refreshGraphics();
         worker.execute(() -> {
-            int message = R.string.textures_invalid;
+            String message = getString(R.string.textures_invalid);
             int imported = 0;
             long[] last = {0};
-            try (InputStream input = getContentResolver().openInputStream(uri)) {
-                if (input == null) throw new IOException();
-                imported = TexturePack.install(input, getFilesDir(), (count, bytes) -> {
+            java.io.File copy = new java.io.File(getCacheDir(), "textures.zip");
+            try (java.io.FileInputStream input = openSeekable(uri, copy)) {
+                imported = TexturePack.install(input.getChannel(), getFilesDir(), (count, bytes) -> {
                     long now = SystemClock.elapsedRealtime();
                     if (now - last[0] < 250) return;
                     last[0] = now;
@@ -335,14 +335,23 @@ public final class LauncherActivity extends Activity {
                     });
                 }, () -> cancelTextures || Thread.currentThread().isInterrupted());
             } catch (java.util.concurrent.CancellationException exception) {
-                message = 0;
+                message = null;
             } catch (TexturePack.NoSpaceException exception) {
-                message = R.string.textures_space;
+                message = getString(R.string.textures_space);
+            } catch (Archive.NotZipException exception) {
+                message = getString(R.string.textures_not_zip);
+            } catch (Archive.DamagedException exception) {
+                message = getString(R.string.textures_damaged);
+            } catch (Archive.MethodException exception) {
+                message = exception.method == Archive.ENCRYPTED ? getString(R.string.textures_locked)
+                    : getString(R.string.textures_method, exception.method);
             } catch (IOException | RuntimeException exception) {
                 android.util.Log.w("Foxhollow", "textures", exception);
+                message += "\n" + exception;
             }
+            copy.delete();
             int count = imported;
-            int failure = message;
+            String failure = message;
             runOnUiThread(() -> {
                 busy = false;
                 importingTextures = false;
@@ -350,9 +359,32 @@ public final class LauncherActivity extends Activity {
                 if (count > 0) settings.put("textures", true);
                 refreshGraphics();
                 if (count > 0) error(getString(R.string.textures_ready, count));
-                else if (failure != 0) error(getString(failure));
+                else if (failure != null) error(failure);
             });
         });
+    }
+
+    private java.io.FileInputStream openSeekable(Uri uri, java.io.File copy) throws IOException {
+        android.os.ParcelFileDescriptor descriptor = getContentResolver().openFileDescriptor(uri, "r");
+        if (descriptor == null) throw new IOException();
+        java.io.FileInputStream input = new android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor);
+        try {
+            if (input.getChannel().size() > 0) {
+                input.getChannel().position(0);
+                return input;
+            }
+        } catch (IOException exception) {
+            android.util.Log.w("Foxhollow", "textures", exception);
+        }
+        try (InputStream source = input; java.io.FileOutputStream output = new java.io.FileOutputStream(copy)) {
+            byte[] buffer = new byte[262144];
+            for (int length; (length = source.read(buffer)) != -1;) {
+                if (cancelTextures) throw new java.util.concurrent.CancellationException();
+                if (copy.getUsableSpace() < 512L * 1024 * 1024) throw new TexturePack.NoSpaceException();
+                output.write(buffer, 0, length);
+            }
+        }
+        return new java.io.FileInputStream(copy);
     }
 
     private void showSound() {

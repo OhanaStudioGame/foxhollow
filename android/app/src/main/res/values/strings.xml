@@ -101,6 +101,10 @@
   <string name="textures_enabled">Use HD textures</string>
   <string name="textures_enabled_hint">Turn it off if the game slows down</string>
   <string name="textures_invalid">No usable texture was found. The pack must be a .zip with tex1_ files in PNG or DDS.</string>
+  <string name="textures_not_zip">This file is not a real .zip (it may be a .rar or .7z).</string>
+  <string name="textures_damaged">This .zip is incomplete or damaged. Download it again.</string>
+  <string name="textures_locked">This .zip is protected by a password.</string>
+  <string name="textures_method">This .zip uses an unsupported compression (no. %1$d). Unpack it, then make a normal .zip.</string>
   <string name="textures_space">Not enough free storage for this pack.</string>
   <string name="free_camera">360° free camera</string>
   <string name="free_camera_hint">Drag the screen or use the right stick. L recenters, L + C-stick opens items</string>

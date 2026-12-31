@@ -101,6 +101,10 @@
   <string name="textures_enabled">Использовать HD-текстуры</string>
   <string name="textures_enabled_hint">Отключите, если игра тормозит</string>
   <string name="textures_invalid">Подходящих текстур нет. Нужен .zip с файлами tex1_ в формате PNG или DDS.</string>
+  <string name="textures_not_zip">Этот файл не является настоящим .zip (возможно, это .rar или .7z).</string>
+  <string name="textures_damaged">Этот .zip неполный или повреждён. Скачайте его ещё раз.</string>
+  <string name="textures_locked">Этот .zip защищён паролем.</string>
+  <string name="textures_method">Этот .zip использует неподдерживаемое сжатие (№ %1$d). Распакуйте его и создайте обычный .zip.</string>
   <string name="textures_space">Недостаточно места для этого набора.</string>
   <string name="free_camera">Свободная камера 360°</string>
   <string name="free_camera_hint">Проведите по экрану или правый стик. L центрирует, L + стик C — предметы</string>
