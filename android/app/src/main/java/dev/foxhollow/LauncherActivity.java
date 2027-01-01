@@ -436,7 +436,7 @@ public final class LauncherActivity extends Activity {
             else {
                 String date = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(new java.util.Date());
                 launch(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("application/zip").putExtra(Intent.EXTRA_TITLE, "ohana-nova-saves-" + date + ".zip"), EXPORT_SAVES);
+                    .setType("application/zip").putExtra(Intent.EXTRA_TITLE, "ohana-fox-saves-" + date + ".zip"), EXPORT_SAVES);
             }
         });
         action(R.id.saves_import, R.string.saves_import, R.string.saves_import_hint, R.string.saves_import, () -> {

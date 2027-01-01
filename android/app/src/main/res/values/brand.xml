@@ -1,5 +1,5 @@
 <resources>
-  <string name="app_name" translatable="false">Ohana Nova</string>
+  <string name="app_name" translatable="false">Ohana Fox</string>
   <string name="game_title" translatable="false">Star Fox\nAdventures</string>
   <string-array translatable="false" name="language_labels">
     <item>English</item>
